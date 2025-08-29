@@ -1,15 +1,12 @@
-use std::{borrow::Cow, fs, path::PathBuf, sync::mpsc};
+use std::{borrow::Cow, fs, path::PathBuf};
 
 use frozen_term::local_terminal;
 use iced::{
   Event, Point, Task,
-  futures::StreamExt,
-  task::{Straw, sipper},
   widget::{self, pane_grid},
 };
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use tokio_stream::wrappers::ReceiverStream;
 
 use crate::{
   EDITOR_CONTEXT_MENU_HEIGHT, EDITOR_CONTEXT_MENU_WIDTH, EDITOR_INDENT_SIZE, Editor, Folder, Panes,
@@ -102,11 +99,6 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
       }
     }
 
-    Message::UpdateTerminalLines(str) => {
-      editor.terminal_lines.push(str);
-      Task::none()
-    }
-
     Message::Terminal(message) => {
       let action = editor.local_term.update(message);
 
@@ -116,29 +108,6 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
         local_terminal::Action::Close => iced::exit(),
         local_terminal::Action::None => Task::none(),
       }
-    }
-
-    Message::TerminalContent(action) => {
-      let cloned_action = action.clone();
-      match action {
-        TextEditor::Action::Edit(edit) => match edit {
-          TextEditor::Edit::Enter => {
-            let terminal = &mut editor.terminal;
-            let content = editor.terminal_content.text().clone();
-
-            terminal.write(content.as_str(), true);
-
-            return Task::none();
-          }
-
-          _ => {}
-        },
-
-        _ => {}
-      }
-
-      editor.terminal_content.perform(cloned_action);
-      Task::none()
     }
 
     Message::ToggleTerminal() => {
@@ -348,10 +317,7 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
           }
 
           EventKind::Remove(_) => {
-            println!(
-              "REMOVING: {}",
-              path
-            );
+            println!("REMOVING: {}", path);
 
             editor.folder.tree.remove(path);
           }
@@ -362,8 +328,6 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
 
       Task::none()
     }
-
-    Message::WatcherResult(_) => Task::none(),
 
     Message::SetFolder(folder) => {
       editor.terminal.path = folder.path.clone();

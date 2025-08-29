@@ -1,4 +1,4 @@
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{collections::HashMap, path::PathBuf};
 
 use crate::{extenders::TextEditor::Action, Folder, TreeChild};
 use frozen_term::local_terminal;
@@ -16,14 +16,12 @@ pub enum Message {
   Creation(String),
   None(),
   EditContent(Action, bool),
-  TerminalContent(Action),
   ScrollNumbers(AbsoluteOffset),
   ScrollContent(AbsoluteOffset),
   FormatDocument(),
   EditorBounds(Option<iced::Rectangle>),
   ResizePanes(pane_grid::ResizeEvent),
   ToggleTerminal(),
-  UpdateTerminalLines(String),
   Event(Event),
   Terminal(local_terminal::Message),
   SetWindowId(Id),
@@ -39,11 +37,5 @@ pub enum Message {
   ToggleMaximize(),
   MouseClick(), 
   WatcherInfo(notify::Event),
-  WatcherResult(Result<(), std::fmt::Error>),
-  DirectoryClick()//AbortTerminal(),
-                  // Terminal(frozen_term::Message),
-                  // ShellOpened(Arc<(PtyProcess, Receiver<Vec<u8>>)>),
-                  // ShellOutput(Vec<u8>),
-                  // ShellClosed(),
-                  // Terminal(iced_term::Event)
+  DirectoryClick()
 }

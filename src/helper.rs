@@ -116,6 +116,7 @@ macro_rules! container_style {
 
     let default_color = Colors::get_color(Colors::Default);
 
+    #[allow(unused_mut)]
     let mut style = iced::widget::container::Style {
       snap: true,
       background: crate::helper::background_color(default_color),

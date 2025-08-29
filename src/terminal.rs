@@ -196,7 +196,7 @@ impl Terminal {
                   for line in item.text.split('\n') {
                     if !line.is_empty() && !text.contains("echo") && !text.contains(">>") {
                       // send across channel
-                      let _ = sender.send(Message::UpdateTerminalLines(line.to_string()));
+                      // let _ = sender.send(Message::UpdateTerminalLines(line.to_string()));
                     }
                   }
                 }
@@ -241,9 +241,9 @@ impl Terminal {
               for line in lines {
                 if line.len() > 0 {
                   if !text.contains("echo") && !text.contains(">>") {
-                    let _ = sender
-                      .send(Message::UpdateTerminalLines(line.to_string()))
-                      .await;
+                    // let _ = sender
+                      // .send(Message::UpdateTerminalLines(line.to_string()))
+                      // .await;
                   }
                 }
               }

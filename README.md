@@ -6,20 +6,14 @@
 A sleek and modern code editor written in Rust, using the Iced GUI library.
 </div>
 
----
-
 ## Table of Contents
 
 - [Overview](#overview)  
 - [Features](#features)  
 
----
-
 ## Overview
 
 Corrode is a native, cross-platform code editor built in Rust with the [Iced](https://github.com/iced-rs/iced) GUI library. Its goal is to provide a clean, minimal-but-powerful editing experience with a modern UI and strong extensibility by leveraging Rust’s safety, performance, and async capabilities.
-
----
 
 ## Features
 
