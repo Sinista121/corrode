@@ -1,0 +1,1205 @@
+use iced::{
+  Color, Length, Theme,
+  alignment::{Horizontal, Vertical},
+  border::Radius,
+  mouse::Interaction,
+  widget::{self, button, pane_grid, scrollable::Direction},
+  window::Direction as WindowDirection,
+};
+use rfd::FileDialog;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use crate::{
+  CODE_FONT, CreationState, EDITOR_CONTEXT_MENU_WIDTH, EDITOR_FONT_SIZE, Editor, LINE_HEIGHT,
+  Panes, TreeChild, border, button_style,
+  colors::Colors,
+  components::text_editor::text_editor,
+  container_style,
+  extenders::{self},
+  helper::{self, background_color, border_radius, get_language_svg},
+  message::Message,
+  padding,
+};
+
+pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
+  let layout = widget::column![
+    widget::mouse_area(
+      widget::container(widget::row![
+        widget::row![
+          widget::container(widget::image("logo.png").width(30).height(30))
+            .padding(padding!(right = 5.0)),
+          button(
+            widget::row![
+              helper::svg("folder-nc.svg", 20.0),
+              widget::text!("Open Folder")
+            ]
+            .spacing(5)
+            .align_y(Vertical::Center)
+          )
+          .style(|_: &Theme, status: widget::button::Status| {
+            match status {
+              widget::button::Status::Hovered => {
+                button_style!(
+                  background = background_color(Colors::Secondary.get_color()),
+                  border = border!(radius = border_radius(5.0))
+                )
+              }
+              _ => button_style!(
+                background = background_color(Colors::Border.get_color()),
+                border = border!(radius = border_radius(5.0))
+              ),
+            }
+          })
+          .width(Length::Shrink)
+          .padding(padding!(top = 5.0, bottom = 5.0, left = 10.0, right = 10.0))
+          .on_press(Message::Callable(|| {
+            let folder = FileDialog::new().set_directory("/").pick_folder();
+
+            if let Some(folder_path) = folder
+              && let Some(fname) = (folder_path.file_name().and_then(|f| f.to_str()))
+            {
+              println!("Opened folder: {:?} - Name: {fname}", folder_path);
+              Message::GetFolderDirectory(String::from(fname), folder_path)
+            } else {
+              Message::None()
+            }
+          })),
+          button(
+            widget::row![helper::svg("magnify-nc.svg", 20.0), widget::text!("Search")]
+              .spacing(5)
+              .align_y(Vertical::Center)
+          )
+          .style(|_: &Theme, status: widget::button::Status| {
+            match status {
+              widget::button::Status::Hovered => {
+                button_style!(
+                  background = background_color(Colors::Secondary.get_color()),
+                  border = border!(radius = border_radius(5.0))
+                )
+              }
+              _ => button_style!(
+                background = background_color(Colors::Border.get_color()),
+                border = border!(radius = border_radius(5.0))
+              ),
+            }
+          })
+          .width(Length::Shrink)
+          .padding(iced::Padding {
+            top: 5.0,
+            left: 10.0,
+            right: 10.0,
+            bottom: 5.0
+          }),
+          button(
+            widget::row![
+              helper::svg("terminal-nc.svg", 20.0),
+              widget::text!("Terminal")
+            ]
+            .spacing(5)
+            .align_y(Vertical::Center)
+          )
+          .style(|_: &Theme, status: widget::button::Status| {
+            match status {
+              widget::button::Status::Hovered => {
+                button_style!(
+                  background = background_color(Colors::Secondary.get_color()),
+                  border = border!(radius = border_radius(5.0))
+                )
+              }
+              _ => button_style!(
+                background = background_color(Colors::Border.get_color()),
+                border = border!(radius = border_radius(5.0))
+              ),
+            }
+          })
+          .width(Length::Shrink)
+          .padding(iced::Padding {
+            top: 5.0,
+            left: 10.0,
+            right: 10.0,
+            bottom: 5.0
+          })
+          .on_press(Message::ToggleTerminal()),
+          button(
+            widget::row![helper::svg("cog-nc.svg", 20.0), widget::text!("Settings")]
+              .spacing(5)
+              .align_y(Vertical::Center)
+          )
+          .style(|_: &Theme, status: widget::button::Status| {
+            match status {
+              widget::button::Status::Hovered => {
+                button_style!(
+                  background = background_color(Colors::Secondary.get_color()),
+                  border = border!(radius = border_radius(5.0))
+                )
+              }
+              _ => button_style!(
+                background = background_color(Colors::Border.get_color()),
+                border = border!(radius = border_radius(5.0))
+              ),
+            }
+          })
+          .width(Length::Shrink)
+          .padding(iced::Padding {
+            top: 5.0,
+            left: 10.0,
+            right: 10.0,
+            bottom: 5.0
+          })
+        ]
+        .align_y(Vertical::Center)
+        .spacing(10)
+        .padding(10),
+        widget::horizontal_space(),
+        widget::row![
+          button(
+            widget::container(helper::svg("minus-nc.svg", 16.0))
+              .height(40)
+              .width(40)
+              .align_y(Vertical::Center)
+              .align_x(Horizontal::Center)
+          )
+          .style(|_: &Theme, status: widget::button::Status| {
+            match status {
+              widget::button::Status::Hovered => {
+                button_style!(background = background_color(Colors::Scroller.get_color()))
+              }
+              _ => button_style!(),
+            }
+          })
+          .on_press(Message::MinimizeWindow()),
+          button(
+            widget::container(helper::svg(
+              {
+                if editor.maximized {
+                  "minimize-nc.svg"
+                } else {
+                  "maximize-nc.svg"
+                }
+              },
+              16.0
+            ))
+            .height(40)
+            .width(40)
+            .align_y(Vertical::Center)
+            .align_x(Horizontal::Center)
+          )
+          .style(|_: &Theme, status: widget::button::Status| {
+            match status {
+              widget::button::Status::Hovered => {
+                button_style!(background = background_color(Colors::Scroller.get_color()))
+              }
+              _ => button_style!(),
+            }
+          })
+          .on_press(Message::ToggleMaximize()),
+          button(
+            widget::container(helper::svg("close-nc.svg", 18.0))
+              .height(40)
+              .width(40)
+              .align_y(Vertical::Center)
+              .align_x(Horizontal::Center)
+          )
+          .style(|_: &Theme, status: widget::button::Status| {
+            match status {
+              widget::button::Status::Hovered => {
+                if editor.maximized {
+                  button_style!(background = background_color(Color::from_rgb(0.65, 0.0, 0.0)))
+                } else {
+                  button_style!(
+                    background = background_color(Color::from_rgb(0.65, 0.0, 0.0)),
+                    border = border!(
+                      radius = Radius {
+                        bottom_left: 0.0,
+                        bottom_right: 0.0,
+                        top_left: 0.0,
+                        top_right: 6.0
+                      }
+                    )
+                  )
+                }
+              }
+              _ => button_style!(),
+            }
+          })
+          .on_press(Message::CloseWindow()),
+        ]
+      ])
+      .width(Length::Fill)
+      .height(Length::Shrink)
+      .style(|_| container_style!(
+        background = background_color(Colors::Dark.get_color()),
+        border = border!(radius = border_radius(5.0))
+      ))
+    )
+    .on_press(Message::DragStart()),
+    widget::horizontal_rule(1).style(|_| {
+      widget::rule::Style {
+        color: Colors::Secondary.get_color(),
+        radius: border_radius(0.0),
+        fill_mode: widget::rule::FillMode::Full,
+        snap: false,
+      }
+    }),
+    pane_grid(&editor.pane_state, |_, state, _| {
+      let mut tree_column = widget::column![];
+      let tree_length = editor.folder.tree.len();
+
+      if tree_length > 0 {
+        fn tree_child<'a>(
+          t: &str,
+          tree: &'a HashMap<String, TreeChild>,
+          path: &'a PathBuf,
+          current_column: widget::Column<'a, Message>,
+          is_open: bool,
+          press_task: Message,
+          paths: Vec<String>,
+          creation_state: CreationState,
+        ) -> widget::Column<'a, Message> {
+          if let Some(name) = path.file_name().and_then(|f| f.to_str()) {
+            let ext = name.split(".").last().unwrap();
+            let mut child_col = widget::column![
+              widget::button(
+                widget::row![
+                  helper::svg(
+                    if t == "folder" {
+                      if is_open == false {
+                        "folder-nc.svg"
+                      } else {
+                        "folder-open-nc.svg"
+                      }
+                    } else {
+                      get_language_svg(ext)
+                    },
+                    20.0
+                  ),
+                  widget::text!("{}", name)
+                ]
+                .spacing(10)
+                .align_y(Vertical::Center),
+              )
+              .style(move |_: &Theme, status| match status {
+                widget::button::Status::Hovered => {
+                  button_style!(background = background_color(Colors::Scroller.get_color()))
+                }
+                _ => {
+                  if is_open == true {
+                    button_style!(background = background_color(Colors::Scroller.get_color()))
+                  } else {
+                    button_style!()
+                  }
+                }
+              })
+              .on_press(press_task)
+              .width(Length::Fill)
+              .padding(padding!(top = 5.0, bottom = 5.0, left = 10.0, right = 50.0))
+            ];
+
+            if t == "folder" && is_open == true {
+              child_col = child_col.push(
+                widget::container(
+                  widget::row![
+                    widget::vertical_rule(2).style(|_| {
+                      widget::rule::Style {
+                        color: Colors::Secondary.get_color(),
+                        radius: border_radius(0.0),
+                        fill_mode: widget::rule::FillMode::Full,
+                        snap: false,
+                      }
+                    }),
+                    widget::container(get_dir(
+                      path.to_str().unwrap().to_string(),
+                      creation_state.clone(),
+                      paths.to_vec(),
+                      tree
+                    ))
+                    .padding(padding!(left = 10.0))
+                  ]
+                  .height(Length::Shrink),
+                )
+                .padding(padding!(left = 10.0, top = 3.0)),
+              );
+            }
+
+            current_column.push(child_col)
+          } else {
+            current_column
+          }
+        }
+
+        fn get_dir<'a>(
+          current_path: String,
+          creation_state: CreationState,
+          paths: Vec<String>,
+          tree: &'a HashMap<String, TreeChild>,
+        ) -> widget::Column<'a, Message> {
+          let mut dirs: Vec<&TreeChild> = vec![];
+          let mut files: Vec<&TreeChild> = vec![];
+          let mut column = widget::column![];
+
+          for path in paths {
+            if let Some(data) = tree.get(&path) {
+              match data {
+                TreeChild::Dir { .. } => {
+                  dirs.push(data);
+                }
+                TreeChild::File { .. } => {
+                  files.push(data);
+                }
+                _ => {}
+              }
+            }
+          }
+
+          fn get_name(tree_child: &TreeChild) -> &str {
+            match tree_child {
+              TreeChild::File { path, .. } | TreeChild::Dir { path, .. } => {
+                path.file_stem().and_then(|s| s.to_str()).unwrap_or("")
+              }
+              _ => unreachable!(),
+            }
+          }
+
+          files.sort_by(|a, b| get_name(a).cmp(get_name(b)));
+          dirs.sort_by(|a, b| get_name(a).cmp(get_name(b)));
+
+          let mut temp_type = String::new();
+          let mut temp_content = String::new();
+
+          let sorted = {
+            if current_path == creation_state.clone().folder
+              && let Some(data) = creation_state.clone().data
+            {
+              temp_type = data.format;
+              temp_content = data.content;
+
+              if temp_type == "folder" {
+                [vec![&TreeChild::New], dirs, files].concat()
+              } else {
+                [dirs, vec![&TreeChild::New], files].concat()
+              }
+            } else {
+              [dirs, files].concat()
+            }
+          };
+
+          for item in sorted {
+            match item {
+              TreeChild::New => {
+                column = column.push(
+                  widget::container(
+                    widget::row![
+                      helper::svg(
+                        if temp_type == "folder" {
+                          "folder-nc.svg"
+                        } else {
+                          "file-nc.svg"
+                        },
+                        20.0
+                      ),
+                      widget::text_input("", &temp_content)
+                        .id("creation-input")
+                        .on_submit(Message::Create(temp_type.clone()))
+                        .on_input(Message::CreationContent)
+                        .style(|_, _| widget::text_input::Style {
+                          background: background_color(Colors::Default.get_color()).unwrap(),
+                          border: border!(color = Colors::Border.get_color(), width = 2.0),
+                          placeholder: Color::from_rgba(1.0, 1.0, 1.0, 0.8),
+                          icon: Color::from_rgba(0.3, 0.67, 0.3, 0.2),
+                          value: Colors::get_color(Colors::White),
+                          selection: Color::from_rgba(1.0, 1.0, 1.0, 0.3),
+                        })
+                    ]
+                    .spacing(10)
+                    .align_y(Vertical::Center),
+                  )
+                  .padding(padding!(left = 10.0, right = 10.0)),
+                );
+              }
+
+              TreeChild::Dir {
+                path,
+                is_open,
+                children,
+              } => {
+                if let Some(fname) = path.to_str() {
+                  column = tree_child(
+                    "folder",
+                    tree,
+                    path,
+                    column,
+                    *is_open,
+                    Message::OpenFolder(fname.to_string()),
+                    children.to_vec(),
+                    creation_state.clone(),
+                  );
+                }
+              }
+
+              TreeChild::File {
+                path,
+                content,
+                is_open,
+              } => {
+                let mut file_name = "";
+                if let Some(fname) = path.to_str() {
+                  file_name = fname;
+                }
+
+                column = tree_child(
+                  "file",
+                  tree,
+                  path,
+                  column,
+                  *is_open,
+                  Message::OpenFile(file_name.to_string(), content.to_string()),
+                  vec![],
+                  creation_state.clone(),
+                );
+              }
+            }
+          }
+
+          column.spacing(3)
+        }
+
+        let mut tree_paths = vec![];
+
+        for item in editor.folder.tree.iter() {
+          match item.1 {
+            TreeChild::Dir { path, .. } | TreeChild::File { path, .. } => {
+              if let Some(path_str) = path.to_str()
+                && let Some(parent_path) = path.parent().and_then(|f| f.to_str())
+              {
+                if parent_path == editor.folder.path.as_str() {
+                  tree_paths.push(path_str.to_string())
+                }
+              }
+            }
+            _ => {}
+          }
+        }
+
+        tree_column = get_dir(
+          editor.folder.path.clone(),
+          editor.editor_state.creation_state.clone(),
+          tree_paths,
+          &editor.folder.tree,
+        );
+      } else {
+        tree_column = tree_column.push(
+          widget::container(widget::text("No Folder Open"))
+            .padding(15)
+            .style(|_| {
+              container_style!(
+                border = border!(
+                  color = Colors::Secondary.get_color(),
+                  width = 2.0,
+                  radius = border_radius(5.0)
+                )
+              )
+            }),
+        );
+      }
+
+      let mut number_column = widget::column![];
+      for i in 1..(editor.content.lines().count() + 1) {
+        number_column = number_column.push(widget::container(
+          widget::text!("{i}")
+            .size(EDITOR_FONT_SIZE)
+            .line_height(LINE_HEIGHT)
+            .font(CODE_FONT)
+            .style(move |_| widget::text::Style {
+              color: if editor.editor_state.focused == (i - 1) as i32 {
+                Some(Colors::White.get_color())
+              } else {
+                Some(Colors::IndentHighlight.get_color())
+              },
+            }),
+        ));
+      }
+
+      let tree_container = widget::container(widget::column![
+        {
+          if editor.folder.name.len() > 0 {
+            widget::column![
+              widget::container(
+                widget::row![
+                  widget::container(widget::text!("{}", editor.folder.name.to_uppercase()))
+                    .padding([5, 0]),
+                  widget::horizontal_space(),
+                  widget::row![
+                    button(helper::svg("file_add-nc.svg", 18.0))
+                      .style(|_: &Theme, status: widget::button::Status| {
+                        match status {
+                          widget::button::Status::Hovered => {
+                            button_style!(
+                              border = border!(radius = border_radius(3.0)),
+                              background = background_color(Colors::Secondary.get_color())
+                            )
+                          }
+                          _ => button_style!(),
+                        }
+                      })
+                      .width(Length::Shrink)
+                      .padding(3)
+                      .on_press(Message::Callable(|| {
+                        Message::Creation(String::from("file"))
+                      })),
+                    button(helper::svg("folder_add-nc.svg", 18.0))
+                      .style(|_: &Theme, status: widget::button::Status| {
+                        match status {
+                          widget::button::Status::Hovered => {
+                            button_style!(
+                              border = border!(radius = border_radius(3.0)),
+                              background = background_color(Colors::Secondary.get_color())
+                            )
+                          }
+                          _ => button_style!(),
+                        }
+                      })
+                      .width(Length::Shrink)
+                      .padding(3)
+                      .on_press(Message::Callable(|| {
+                        Message::Creation(String::from("folder"))
+                      }))
+                  ]
+                  .spacing(5)
+                ]
+                .align_y(Vertical::Center)
+              )
+              .padding([0, 10])
+              .width(Length::Fill)
+              .height(30)
+              .style(|_| {
+                container_style!(background = background_color(Colors::Surface.get_color()))
+              }),
+              widget::horizontal_rule(1).style(|_| {
+                widget::rule::Style {
+                  color: Colors::Secondary.get_color(),
+                  radius: border_radius(0.0),
+                  fill_mode: widget::rule::FillMode::Full,
+                  snap: false,
+                }
+              })
+            ]
+          } else {
+            widget::column![]
+          }
+        },
+        widget::mouse_area(
+          widget::container(
+            widget::scrollable(
+              widget::container(tree_column.spacing(3)).padding(padding!(bottom = 20.0))
+            )
+            .direction(Direction::Vertical(
+              widget::scrollable::Scrollbar::default()
+                .width(iced::Pixels(15.0))
+                .scroller_width(iced::Pixels(15.0)),
+            ))
+            .style(|_, _| widget::scrollable::Style {
+              container: container_style!(),
+              gap: None,
+              horizontal_rail: widget::scrollable::Rail {
+                background: Some(iced::Background::Color(Colors::Default.get_color())),
+                border: border!(),
+                scroller: widget::scrollable::Scroller {
+                  border: border!(),
+                  color: Colors::Scroller.get_color(),
+                },
+              },
+              vertical_rail: widget::scrollable::Rail {
+                background: Some(iced::Background::Color(Colors::Default.get_color())),
+                border: border!(),
+                scroller: widget::scrollable::Scroller {
+                  border: border!(),
+                  color: Colors::Scroller.get_color(),
+                },
+              },
+            })
+          )
+          .width(Length::Fill)
+          .height(Length::Fill)
+          .align_x(Horizontal::Center)
+          .align_y(if tree_length > 0 {
+            Vertical::Top
+          } else {
+            Vertical::Center
+          })
+        )
+        .on_press(Message::DirectoryClick()),
+      ])
+      .width(Length::Fill)
+      .height(Length::Fill)
+      .style(|_| container_style!(background = background_color(Colors::Dark.get_color())));
+
+      let mut text_column = widget::column![];
+      let mut row_number: i32 = 0;
+      let mut text_lines: Vec<String> = vec![];
+
+      for row in editor.text_column.clone() {
+        let mut text_row = widget::row![];
+        let mut text_line = String::new();
+
+        for span in row {
+          text_line += &span.0;
+
+          fn get_w(t: String, c: Color) -> widget::Text<'static> {
+            widget::text!("{}", t)
+              .font(CODE_FONT)
+              .size(EDITOR_FONT_SIZE)
+              .line_height(LINE_HEIGHT)
+              .style(move |_| widget::text::Style { color: Some(c) })
+          }
+
+          let mut highlighted = false;
+
+          if span.0.len() == 1 && ["{", "}", "(", ")", "[", "]"].contains(&span.0.as_str()) {
+            if let Some(focused) = editor.focused_bracket {
+              let r = row_number as usize;
+              let c = (text_line.len()) as usize;
+
+              if (focused.0.0 == r && focused.0.1 == c) || (focused.1.0 == r && focused.1.1 == c) {
+                highlighted = true;
+                text_row = text_row.push(
+                  widget::container(get_w(span.0.clone(), span.1.clone())).style(|_| {
+                    container_style!(
+                      background = background_color(Colors::get_color(Colors::Highlight))
+                    )
+                  }),
+                )
+              }
+            }
+          }
+
+          if highlighted == false {
+            text_row = text_row.push(get_w(span.0, span.1))
+          }
+        }
+
+        text_lines.push(text_line);
+
+        let row_container = widget::container(text_row)
+          .width(Length::Fill)
+          .height(Length::Shrink);
+
+        text_column = text_column.push(if row_number == editor.editor_state.focused {
+          row_container.style(|_| {
+            container_style!(background = background_color(Colors::Scroller.get_color()))
+          })
+        } else {
+          row_container
+        });
+
+        row_number += 1;
+      }
+
+      let mut path_row = widget::row![];
+      for item in editor
+        .editor_state
+        .open_file
+        .replace(&editor.folder.path, "")
+        .split("\\")
+      {
+        if item.len() > 0 {
+          path_row = path_row.push(widget::text!("> {}", item));
+        }
+      }
+
+      pane_grid::Content::new(match state {
+        Panes::DirectoryPane => widget::container(widget::row![
+          if tree_length > 0 {
+            tree_container
+          } else {
+            tree_container
+              .align_x(Horizontal::Center)
+              .align_y(Vertical::Center)
+          },
+          widget::vertical_rule(1).style(|_| {
+            widget::rule::Style {
+              color: Colors::Secondary.get_color(),
+              radius: border_radius(0.0),
+              fill_mode: widget::rule::FillMode::Full,
+              snap: false,
+            }
+          })
+        ]),
+        Panes::EditorPane => {
+          if let Some(first_line) = editor.content.line(0)
+            && first_line.text.len() > 0
+          {
+            widget::container(widget::column![
+              widget::container(path_row.spacing(10).padding(padding!(left = 20.0)))
+                .padding(3)
+                .width(Length::Fill)
+                .height(30)
+                .style(|_| container_style!(
+                  background = background_color(Colors::Surface.get_color())
+                )),
+              widget::horizontal_rule(1).style(|_| {
+                widget::rule::Style {
+                  color: Colors::Secondary.get_color(),
+                  radius: border_radius(0.0),
+                  fill_mode: widget::rule::FillMode::Full,
+                  snap: false,
+                }
+              }),
+              widget::row![
+                widget::container(
+                  widget::scrollable(widget::column!(number_column))
+                    .id("number-column")
+                    .width(Length::Shrink)
+                    .on_scroll(|f| { Message::ScrollContent(f.absolute_offset()) })
+                    .style(|_, _| widget::scrollable::Style {
+                      container: container_style!(
+                        background = background_color(Colors::Default.get_color())
+                      ),
+                      gap: None,
+                      horizontal_rail: widget::scrollable::Rail {
+                        background: Some(iced::Background::Color(Colors::get_color(
+                          Colors::Default
+                        ))),
+                        border: border!(),
+                        scroller: widget::scrollable::Scroller {
+                          border: border!(),
+                          color: Colors::Default.get_color(),
+                        },
+                      },
+                      vertical_rail: widget::scrollable::Rail {
+                        background: Some(iced::Background::Color(Colors::get_color(
+                          Colors::Default
+                        ))),
+                        border: border!(),
+                        scroller: widget::scrollable::Scroller {
+                          border: border!(),
+                          color: Colors::Default.get_color(),
+                        },
+                      },
+                    })
+                ),
+                widget::stack![
+                  widget::scrollable(
+                    widget::container(widget::stack![
+                      text_editor(&editor.content)
+                        .line_height(LINE_HEIGHT)
+                        .font(CODE_FONT)
+                        .size(EDITOR_FONT_SIZE)
+                        .width(editor.editor_state.bounds.width)
+                        .min_height(editor.editor_state.bounds.height)
+                        .padding(padding!(bottom = 0.1))
+                        .on_action(|action| {
+                          let cloned_action = action.clone();
+                          match action {
+                            extenders::TextEditor::Action::Edit(_) => {
+                              Message::EditContent(cloned_action, true)
+                            }
+                            _ => Message::EditContent(cloned_action, false),
+                          }
+                        })
+                        .style(
+                          move |_, status: extenders::TextEditor::Status| match status {
+                            _ => extenders::TextEditor::Style {
+                              background: iced::Background::Color(Colors::get_color(
+                                Colors::Default
+                              )),
+                              border: border!(),
+                              placeholder: Color::from_rgba(1.0, 1.0, 1.0, 0.8),
+                              value: Colors::Default.get_color(),
+                              selection: Color::from_rgba(1.0, 1.0, 1.0, 0.1),
+                              cursor: Colors::White.get_color(),
+                              cursor_width: 2.0
+                            },
+                          }
+                        ),
+                      widget::canvas(&editor.editor_state.indent_lines)
+                        .width(Length::Fill)
+                        .height(Length::Fill),
+                      text_column
+                    ])
+                    .id("text-container")
+                    .width(Length::Shrink)
+                    .height(Length::Shrink)
+                  )
+                  .id("content-scroller")
+                  .width(Length::Fill)
+                  .height(Length::Fill)
+                  .direction(Direction::Both {
+                    vertical: widget::scrollable::Scrollbar::default()
+                      .width(iced::Pixels(20.0))
+                      .scroller_width(iced::Pixels(20.0)),
+                    horizontal: widget::scrollable::Scrollbar::default()
+                      .width(iced::Pixels(20.0))
+                      .scroller_width(iced::Pixels(20.0)),
+                  })
+                  .on_scroll(|f| { Message::ScrollNumbers(f.absolute_offset()) })
+                  .style(|_, _| {
+                    widget::scrollable::Style {
+                      container: container_style!(
+                        background = background_color(Colors::Primary.get_color())
+                      ),
+                      gap: None,
+                      horizontal_rail: widget::scrollable::Rail {
+                        background: Some(iced::Background::Color(Colors::get_color(
+                          Colors::Default,
+                        ))),
+                        border: border!(),
+                        scroller: widget::scrollable::Scroller {
+                          border: border!(),
+                          color: Colors::Scroller.get_color(),
+                        },
+                      },
+                      vertical_rail: widget::scrollable::Rail {
+                        background: Some(iced::Background::Color(Colors::get_color(
+                          Colors::Default,
+                        ))),
+                        border: border!(),
+                        scroller: widget::scrollable::Scroller {
+                          border: border!(),
+                          color: Colors::Scroller.get_color(),
+                        },
+                      },
+                    }
+                  }),
+                  {
+                    if let Some(context_pos) = editor.editor_state.context_menu {
+                      widget::container(widget::row![
+                        widget::horizontal_space().width(context_pos.x),
+                        widget::column![
+                          widget::vertical_space().height(context_pos.y),
+                          widget::container(
+                            widget::column![
+                              button(
+                                widget::row![
+                                  helper::svg("format-nc.svg", 20.0),
+                                  widget::text!("Format Document")
+                                ]
+                                .spacing(5)
+                                .align_y(Vertical::Center)
+                              )
+                              .style(|_: &Theme, status: widget::button::Status| {
+                                match status {
+                                  widget::button::Status::Hovered => {
+                                    button_style!(
+                                      border = border!(radius = border_radius(5.0)),
+                                      background = background_color(Colors::Secondary.get_color())
+                                    )
+                                  }
+                                  _ => button_style!(),
+                                }
+                              })
+                              .width(Length::Fill)
+                              .padding(padding!(top = 5.0, bottom = 5.0, left = 10.0, right = 10.0))
+                              .on_press(Message::Callable(|| { Message::FormatDocument() })),
+                              button(
+                                widget::row![
+                                  helper::svg("copy-nc.svg", 20.0),
+                                  widget::text!("Copy")
+                                ]
+                                .spacing(5)
+                                .align_y(Vertical::Center)
+                              )
+                              .style(|_: &Theme, status: widget::button::Status| {
+                                match status {
+                                  widget::button::Status::Hovered => {
+                                    button_style!(
+                                      border = border!(radius = border_radius(5.0)),
+                                      background = background_color(Colors::Secondary.get_color())
+                                    )
+                                  }
+                                  _ => button_style!(),
+                                }
+                              })
+                              .width(Length::Fill)
+                              .padding(padding!(top = 5.0, bottom = 5.0, left = 10.0, right = 10.0))
+                              .on_press(Message::Callable(|| {
+                                let folder = FileDialog::new().set_directory("/").pick_folder();
+
+                                if let Some(folder_path) = folder
+                                  && let Some(fname) =
+                                    (folder_path.file_name().and_then(|f| f.to_str()))
+                                {
+                                  println!("Opened folder: {:?} - Name: {fname}", folder_path);
+                                  Message::GetFolderDirectory(String::from(fname), folder_path)
+                                } else {
+                                  Message::None()
+                                }
+                              })),
+                              button(
+                                widget::row![
+                                  helper::svg("paste-nc.svg", 20.0),
+                                  widget::text!("Paste")
+                                ]
+                                .spacing(5)
+                                .align_y(Vertical::Center)
+                              )
+                              .style(|_: &Theme, status: widget::button::Status| {
+                                match status {
+                                  widget::button::Status::Hovered => {
+                                    button_style!(
+                                      border = border!(radius = border_radius(5.0)),
+                                      background = background_color(Colors::Secondary.get_color())
+                                    )
+                                  }
+                                  _ => button_style!(),
+                                }
+                              })
+                              .width(Length::Fill)
+                              .padding(padding!(top = 5.0, bottom = 5.0, left = 10.0, right = 10.0))
+                              .on_press(Message::Callable(|| {
+                                let folder = FileDialog::new().set_directory("/").pick_folder();
+
+                                if let Some(folder_path) = folder
+                                  && let Some(fname) =
+                                    (folder_path.file_name().and_then(|f| f.to_str()))
+                                {
+                                  println!("Opened folder: {:?} - Name: {fname}", folder_path);
+                                  Message::GetFolderDirectory(String::from(fname), folder_path)
+                                } else {
+                                  Message::None()
+                                }
+                              })),
+                              button(
+                                widget::row![helper::svg("cut-nc.svg", 20.0), widget::text!("Cut")]
+                                  .spacing(5)
+                                  .align_y(Vertical::Center)
+                              )
+                              .style(|_: &Theme, status: widget::button::Status| {
+                                match status {
+                                  widget::button::Status::Hovered => {
+                                    button_style!(
+                                      border = border!(radius = border_radius(5.0)),
+                                      background = background_color(Colors::Secondary.get_color())
+                                    )
+                                  }
+                                  _ => button_style!(),
+                                }
+                              })
+                              .width(Length::Fill)
+                              .padding(padding!(top = 5.0, bottom = 5.0, left = 10.0, right = 10.0))
+                              .on_press(Message::Callable(|| {
+                                let folder = FileDialog::new().set_directory("/").pick_folder();
+
+                                if let Some(folder_path) = folder
+                                  && let Some(fname) =
+                                    (folder_path.file_name().and_then(|f| f.to_str()))
+                                {
+                                  println!("Opened folder: {:?} - Name: {fname}", folder_path);
+                                  Message::GetFolderDirectory(String::from(fname), folder_path)
+                                } else {
+                                  Message::None()
+                                }
+                              }))
+                            ]
+                            .spacing(3)
+                          )
+                          .width(EDITOR_CONTEXT_MENU_WIDTH)
+                          .padding(5)
+                          .style(|_| {
+                            container_style!(
+                              background = background_color(Colors::Border.get_color()),
+                              border = border!(
+                                color = Colors::Secondary.get_color(),
+                                width = 2.0,
+                                radius = border_radius(5.0)
+                              )
+                            )
+                          })
+                        ]
+                      ])
+                      .style(|_| {
+                        container_style!(background = background_color(Colors::Default.get_color()))
+                      })
+                    } else {
+                      widget::container(widget::column![]).width(0).height(0)
+                    }
+                  }
+                ]
+              ]
+              .spacing(20)
+              .padding(padding!(left = 20.0, top = 5.0, bottom = 5.0, right = 5.0)),
+            ])
+          } else {
+            widget::container(widget::column![])
+          }
+        }
+        .height(Length::Fill)
+        .width(Length::Fill)
+        .style(|_| container_style!(background = background_color(Colors::Primary.get_color()))),
+        Panes::TerminalPane => widget::container(widget::column![
+          widget::horizontal_rule(1).style(|_| {
+            widget::rule::Style {
+              color: Colors::Secondary.get_color(),
+              radius: border_radius(0.0),
+              fill_mode: widget::rule::FillMode::Full,
+              snap: false,
+            }
+          }),
+          widget::container(widget::column![
+            widget::container(
+              widget::row![
+                widget::text!("Terminal"),
+                widget::horizontal_space(),
+                widget::container(
+                  button(helper::svg("close-nc.svg", 20.0))
+                    .style(|_: &Theme, status: widget::button::Status| {
+                      match status {
+                        widget::button::Status::Hovered => {
+                          button_style!(
+                            border = border!(radius = border_radius(3.0)),
+                            background = background_color(Colors::Secondary.get_color())
+                          )
+                        }
+                        _ => button_style!(),
+                      }
+                    })
+                    .width(Length::Shrink)
+                    .padding(3)
+                    .on_press(Message::Callable(|| { Message::ToggleTerminal() }))
+                )
+              ]
+              .padding([0, 12])
+              .align_y(Vertical::Center)
+            )
+            .padding(10)
+            .style(|_| container_style!(background = background_color(Colors::Dark.get_color()))),
+            widget::horizontal_rule(1).style(|_| {
+              widget::rule::Style {
+                color: Colors::Secondary.get_color(),
+                radius: border_radius(0.0),
+                fill_mode: widget::rule::FillMode::Full,
+                snap: false,
+              }
+            }),
+            widget::container(editor.local_term.view().map(Message::Terminal))
+              .height(Length::Fill)
+              .style(|_| { container_style!(border = border!(radius = border_radius(5.0))) }),
+          ])
+          .style(|_| {
+            container_style!(background = background_color(Colors::Background.get_color()))
+          })
+        ]),
+      })
+    })
+    .on_resize(10.0, |r| { Message::ResizePanes(r) }),
+    if editor.editor_state.open_file.len() > 0 {
+      widget::column![
+        widget::horizontal_rule(1).style(|_| {
+          widget::rule::Style {
+            color: Colors::Secondary.get_color(),
+            radius: border_radius(0.0),
+            fill_mode: widget::rule::FillMode::Full,
+            snap: false,
+          }
+        }),
+        widget::container(
+          widget::row![
+            widget::horizontal_space(),
+            widget::text!("rust-analyzer"),
+            widget::text!(
+              "Line: {}, Col: {}",
+              editor.editor_state.focused + 1,
+              editor.editor_state.col + 1
+            )
+          ]
+          .spacing(10)
+          .padding([5, 10])
+        )
+        .width(Length::Fill)
+        .style(|_| container_style!(background = background_color(Colors::Dark.get_color())))
+      ]
+    } else {
+      widget::column![]
+    }
+  ]
+  .width(Length::Fill)
+  .height(Length::Fill);
+
+  widget::container(
+    widget::mouse_area({
+      let cont = widget::container(widget::opaque(layout));
+      if !editor.maximized {
+        cont.padding(3)
+      } else {
+        cont
+      }
+    })
+    .interaction(editor.window_interaction)
+    .on_press(Message::ResizeWindow())
+    .on_release(Message::ResizeRelease())
+    .on_move(|point| {
+      if editor.window_resizing {
+        return Message::None();
+      }
+
+      if editor.maximized {
+        return Message::UpdateResize(Interaction::Idle, None);
+      }
+
+      let margin = 10.0;
+      let x_start = point.x <= margin;
+      let x_end = point.x >= (editor.window_size.width - margin);
+
+      let y_start = point.y <= margin;
+      let y_end = point.y >= (editor.window_size.height - margin);
+
+      if x_start {
+        if y_start {
+          return Message::UpdateResize(
+            Interaction::ResizingDiagonallyDown,
+            Some(WindowDirection::NorthWest),
+          );
+        } else if y_end {
+          return Message::UpdateResize(
+            Interaction::ResizingDiagonallyUp,
+            Some(WindowDirection::SouthWest),
+          );
+        }
+
+        return Message::UpdateResize(
+          Interaction::ResizingHorizontally,
+          Some(WindowDirection::West),
+        );
+      }
+
+      if x_end {
+        if y_start {
+          return Message::UpdateResize(
+            Interaction::ResizingDiagonallyUp,
+            Some(WindowDirection::NorthEast),
+          );
+        } else if y_end {
+          return Message::UpdateResize(
+            Interaction::ResizingDiagonallyDown,
+            Some(WindowDirection::SouthEast),
+          );
+        }
+
+        return Message::UpdateResize(
+          Interaction::ResizingHorizontally,
+          Some(WindowDirection::East),
+        );
+      }
+
+      if y_start {
+        return Message::UpdateResize(
+          Interaction::ResizingVertically,
+          Some(WindowDirection::North),
+        );
+      }
+
+      if y_end {
+        return Message::UpdateResize(
+          Interaction::ResizingVertically,
+          Some(WindowDirection::South),
+        );
+      }
+
+      Message::UpdateResize(Interaction::Idle, None)
+    }),
+  )
+  .width(Length::Fill)
+  .height(Length::Fill)
+  .style(|_| container_style!(background = background_color(Colors::Background.get_color())))
+  .into()
+}

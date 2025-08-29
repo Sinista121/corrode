@@ -1,0 +1,134 @@
+use crate::colors::Colors;
+use iced::{Background, Color, border::Radius, widget};
+use std::path::Path;
+
+//FUNCTIONS
+pub fn border_radius(r: f32) -> Radius {
+  Radius::new(iced::Pixels(r))
+}
+
+pub fn background_color(c: Color) -> Option<Background> {
+  Some(Background::Color(c))
+}
+
+pub fn get_language_svg(ext: &str) -> &str {
+  match ext {
+    "js" | "mjs" | "cjs" => "js.svg",
+    "jsx" | "tsx" => "react.svg",
+    "ts" => "ts.svg",
+    "rs" => "rust.svg",
+    "py" => "python.svg",
+    "css" => "css.svg",
+    "html" => "html.svg",
+    "svg" => "svg.svg",
+    "ico" | "png" | "jpg" | "jpeg" | "webp" | "gif" => "img.svg",
+    "md" => "md.svg",
+    "json" => "json.svg",
+    "gitignore" => "git.svg",
+    "lock" => "lock.svg",
+    "toml" => "toml.svg",
+    _ => "file-nc.svg",
+  }
+}
+
+pub fn svg(path: &str, size: f32) -> widget::Svg<'_> {
+  let svg = widget::svg(iced::advanced::svg::Handle::from_path(Path::new(&format!(
+    "svg/{path}"
+  ))))
+  .width(size)
+  .height(size);
+
+  if path.ends_with("-nc.svg") {
+    svg.style(|_, _| widget::svg::Style {
+      color: Some(Colors::get_color(Colors::White)),
+    })
+  } else {
+    svg
+  }
+}
+
+//MACROS
+#[macro_export]
+macro_rules! padding {
+  // This matches (top = 10.0, bottom = 10.0) etc..
+  ($($key:ident = $value:expr),*) => {{
+    let mut pad = iced::Padding {
+      top: 0.0,
+      bottom: 0.0,
+      left: 0.0,
+      right: 0.0
+    };
+
+    // modifies the struct with key and value.
+    $(pad.$key = $value;)*
+    pad
+  }}
+}
+
+#[macro_export]
+macro_rules! border {
+  // This matches (top = 10.0, bottom = 10.0) etc..
+  ($($key:ident = $value:expr),*) => {{
+    use crate::colors::Colors;
+
+    #[allow(unused_mut)]
+    let mut bord = iced::Border {
+      color: Colors::get_color(Colors::Default),
+      width: 0.0,
+      radius: crate::helper::border_radius(0.0),
+    };
+
+    // modifies the struct with key and value.
+    $(bord.$key = $value;)*
+    bord
+  }}
+}
+
+#[macro_export]
+macro_rules! button_style {
+  ($($key:ident = $value:expr),*) => {{
+    use crate::colors::Colors;
+
+    let default_color = Colors::get_color(Colors::Default);
+
+    #[allow(unused_mut)]
+    let mut style = iced::widget::button::Style {
+      snap: true,
+      background: crate::helper::background_color(default_color),
+      text_color: Colors::get_color(Colors::White),
+      border: border!(),
+      shadow: iced::Shadow {
+        color: default_color,
+        offset: iced::Vector::new(0.0, 0.0),
+        blur_radius: 0.0,
+      },
+    };
+
+    $(style.$key = $value;)*
+    style
+  }}
+}
+
+#[macro_export]
+macro_rules! container_style {
+  ($($key:ident = $value:expr),*) => {{
+    use crate::colors::Colors;
+
+    let default_color = Colors::get_color(Colors::Default);
+
+    let mut style = iced::widget::container::Style {
+      snap: true,
+      background: crate::helper::background_color(default_color),
+      text_color: Some(Colors::get_color(Colors::White)),
+      border: border!(),
+      shadow: iced::Shadow {
+        color: default_color,
+        offset: iced::Vector::new(0.0, 0.0),
+        blur_radius: 0.0,
+      },
+    };
+
+    $(style.$key = $value;)*
+    style
+  }}
+}
