@@ -19,8 +19,8 @@ use windows_sys::Win32::Graphics::Dwm::{
 
 use crate::app::update::update;
 use crate::app::view::view;
+use crate::colors::Theme as EditorTheme;
 use crate::extenders::TextEditor;
-use crate::highlighter::Highlighter;
 use crate::message::Message;
 use crate::terminal::Terminal;
 
@@ -70,18 +70,26 @@ enum Panes {
 
 use frozen_term::{Style, local_terminal::LocalTerminal};
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingsCategory {
+  General,
+  Editor,
+  Appearance,
+}
+
+struct Settings {
+  is_open: bool,
+  category: SettingsCategory,
+}
+
 struct Editor {
   theme: Theme,
   folder: Folder,
   editor_state: EditorState,
   content: extenders::TextEditor::Content,
-  terminal_content: extenders::TextEditor::Content,
-  highlighter_instance: Highlighter,
-  text_column: Vec<Vec<(String, Color)>>,
   pane_state: pane_grid::State<Panes>,
   panes: Vec<pane_grid::Pane>,
   terminal: Terminal,
-  terminal_lines: Vec<String>,
   maximized: bool,
   local_term: LocalTerminal,
   focused_bracket: Option<((usize, usize), (usize, usize))>,
@@ -90,6 +98,7 @@ struct Editor {
   window_resizing: bool,
   window_interaction: Interaction,
   window_resize_direction: Option<Direction>,
+  settings: Settings,
 }
 
 #[derive(Debug, Clone)]
@@ -146,9 +155,13 @@ struct EditorState {
   open_file: String,
   context_menu: Option<Point>,
   scroll_offset: Option<AbsoluteOffset>,
+  manual_scroll: bool,
+  manual_scroll_number: bool,
   indent_lines: IndentLines,
   bounds: iced::Rectangle<f32>,
   creation_state: CreationState,
+  open_file_extension: String,
+  file_open: bool,
 }
 
 impl EditorState {
@@ -161,6 +174,10 @@ impl EditorState {
       scroll_offset: None,
       indent_lines: IndentLines::new(),
       bounds: iced::Rectangle::default(),
+      open_file_extension: String::new(),
+      manual_scroll: false,
+      manual_scroll_number: false,
+      file_open: false,
       creation_state: CreationState {
         folder: String::new(),
         data: None,
@@ -189,6 +206,7 @@ struct IndentLines {
   lines: Vec<String>,
   cache: canvas::Cache,
   focused_bracket: Option<((usize, usize), (usize, usize))>,
+  focused_line: Option<f32>,
 }
 
 impl IndentLines {
@@ -197,6 +215,7 @@ impl IndentLines {
       lines: vec![],
       cache: canvas::Cache::new(),
       focused_bracket: None,
+      focused_line: None,
     }
   }
 
@@ -240,6 +259,23 @@ impl<Message> canvas::Program<Message> for IndentLines {
       };
 
       let mut last_indent_level = 0;
+
+      if let Some(focused_line) = self.focused_line {
+        frame.fill_rectangle(
+          Point {
+            x: 0.0,
+            y: LINE_HEIGHT_PX * focused_line,
+          },
+          Size {
+            height: LINE_HEIGHT_PX,
+            width: bounds.width,
+          },
+          canvas::Fill {
+            rule: canvas::fill::Rule::NonZero,
+            style: canvas::Style::Solid(Color::from_rgba(1.0, 1.0, 1.0, 0.05)),
+          },
+        );
+      }
 
       for (i, line) in self.lines.iter().enumerate() {
         let indent_size = EDITOR_INDENT_SIZE as usize;
@@ -295,57 +331,6 @@ fn vec_to_string(row: &Vec<(String, Color)>) -> String {
   line
 }
 
-fn get_text_column<'a>(
-  highlighter: &'a mut Highlighter,
-  editor_state: &'a EditorState,
-  content: &'a extenders::TextEditor::Content,
-  text_column: &'a Vec<Vec<(String, Color)>>,
-) -> Vec<Vec<(String, Color)>> {
-  println!("[HIGHLIGHTER]: Highlighting...");
-  let focused = editor_state.focused;
-  println!("FOCUSED LINE: {:?}", focused);
-
-  let mut column = vec![];
-
-  fn empty_highlight() -> Vec<(String, Color)> {
-    vec![(String::new(), Colors::get_color(Colors::White))]
-  }
-
-  if text_column.len() > 0 {
-    for (index, row) in text_column.iter().enumerate() {
-      let nth = content.lines().nth(index);
-      if let Some(hline) = nth {
-        column.push(if focused != (index as i32) {
-          row.to_owned()
-        } else {
-          let highlight_result =
-            Highlighter::highlight_code(highlighter, index, (hline.text).to_string());
-          if highlight_result.len() == 0 {
-            empty_highlight()
-          } else {
-            highlight_result
-          }
-        })
-      }
-    }
-  } else {
-    for i in 0..content.lines().count() {
-      let nth = content.lines().nth(i);
-      if let Some(line) = nth {
-        let parsed_line = (line.text).to_string();
-        column.push(if parsed_line.len() == 0 {
-          empty_highlight()
-        } else {
-          Highlighter::highlight_code(highlighter, i, parsed_line)
-        })
-      }
-    }
-  }
-
-  println!("[HIGHLIGHTER]: Highlight Complete");
-  column
-}
-
 #[async_recursion]
 async fn read_d(tree: &mut HashMap<String, TreeChild>, path: &PathBuf) -> Vec<String> {
   let mut directory = fs::read_dir(path).await.expect("ERR reading directory");
@@ -373,7 +358,6 @@ async fn read_d(tree: &mut HashMap<String, TreeChild>, path: &PathBuf) -> Vec<St
           }
         }
       } else {
-        // println!("File: {}", entry_path.display());
         tree.insert(
           epath.to_string(),
           TreeChild::File {
@@ -422,14 +406,10 @@ impl Editor {
       Self {
         theme: custom_theme,
         editor_state: EditorState::new(),
-        highlighter_instance: Highlighter::new(),
-        text_column: vec![],
         pane_state: state,
         panes: vec![pane, epane],
         content: TextEditor::Content::new(),
-        terminal_content: TextEditor::Content::new(),
         terminal: Terminal::new(),
-        terminal_lines: vec![],
         local_term: local_term,
         focused_bracket: None,
         maximized: true,
@@ -438,6 +418,10 @@ impl Editor {
         window_resizing: false,
         window_size: Size::INFINITE,
         window_interaction: Interaction::Pointer,
+        settings: Settings {
+          is_open: false,
+          category: SettingsCategory::General,
+        },
         folder: Folder {
           path: String::new(),
           name: String::new(),

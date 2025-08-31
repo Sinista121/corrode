@@ -46,7 +46,7 @@ impl Colors {
   pub fn get_color(self) -> Color {
     match self {
       Colors::Default => Color::from_rgba(0.0, 0.0, 0.0, 0.0),
-      Colors::White => Color::from_rgba(1.0, 1.0, 1.0, 0.8),
+      Colors::White => Color::from_rgba(1.0, 1.0, 1.0, 0.7),
       Colors::Red => Color::from_rgba(0.88, 0.42, 0.46, 1.0),
       Colors::Green => Color::from_rgba(0.6, 0.77, 0.47, 1.0),
       Colors::Yellow => Color::from_rgba(0.9, 0.75, 0.48, 1.0),

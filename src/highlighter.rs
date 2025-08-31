@@ -14,7 +14,7 @@ use tree_sitter_rust::{HIGHLIGHTS_QUERY as RUST_HQ, LANGUAGE as RUST_LANG};
 //   HIGHLIGHTS_QUERY as TS_HQ, LANGUAGE_TSX as TSX_LANG, LANGUAGE_TYPESCRIPT as TS_LANG,
 // };
 
-use crate::{colors::Colors};
+use crate::colors::Colors;
 
 const HIGHLIGHT_NAMES: [&str; 25] = [
   "keyword",
@@ -145,7 +145,7 @@ impl Highlighter {
     &'a mut self,
     current_line: usize,
     code_line: String,
-  ) -> Vec<(String, Color)> {
+  ) -> Vec<(String, Color, (usize, usize))> {
     let config = &self.current_config;
 
     let mut m_highlight = (self.highlighter).borrow_mut();
@@ -165,6 +165,7 @@ impl Highlighter {
         HighlightEvent::HighlightEnd => current = None,
         HighlightEvent::Source { start, end } => {
           let text = code_line.get(start..end).unwrap_or("").to_owned();
+
           if start_bracks.contains(&text.as_str()) {
             // println!("BRACKET POS: {}, {}, {}", text, current_line, end);
 
@@ -189,7 +190,7 @@ impl Highlighter {
             }
           }
 
-          highlight_row.push((text, Highlighter::colorize(current)));
+          highlight_row.push((text, Highlighter::colorize(current), (start, end)));
         }
       }
     }

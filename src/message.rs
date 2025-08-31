@@ -1,6 +1,6 @@
 use std::{collections::HashMap, path::PathBuf};
 
-use crate::{extenders::TextEditor::Action, Folder, TreeChild};
+use crate::{extenders::TextEditor::Action, Folder, SettingsCategory, TreeChild};
 use frozen_term::local_terminal;
 use iced::{
   mouse::Interaction, widget::{pane_grid, scrollable::AbsoluteOffset}, window::{Direction, Id}, Event
@@ -15,7 +15,7 @@ pub enum Message {
   OpenFile(String, String),
   Creation(String),
   None(),
-  EditContent(Action, bool),
+  EditContent(Action),
   ScrollNumbers(AbsoluteOffset),
   ScrollContent(AbsoluteOffset),
   FormatDocument(),
@@ -37,5 +37,7 @@ pub enum Message {
   ToggleMaximize(),
   MouseClick(), 
   WatcherInfo(notify::Event),
-  DirectoryClick()
+  DirectoryClick(),
+  SetSettingsCategory(SettingsCategory),
+  ToggleSettings()
 }

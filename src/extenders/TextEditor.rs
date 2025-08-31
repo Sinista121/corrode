@@ -51,6 +51,7 @@ use crate::core::{
   Rectangle, Shell, Size, SmolStr, Theme, Vector,
 };
 use crate::extenders::Click::{Click, Kind};
+use crate::extenders::Highlighter::Highlighter as CustomHighlighter;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -286,13 +287,13 @@ where
   // pub fn highlight(
   //   self,
   //   syntax: &str,
-  //   theme: iced_highlighter::Theme,
-  // ) -> TextEditor<'a, iced_highlighter::Highlighter, Message, Theme, Renderer>
+  //   theme: iced::Theme,
+  // ) -> TextEditor<'a, Highlighter, Message, Theme, Renderer>
   // where
   //   Renderer: text::Renderer<Font = crate::core::Font>,
   // {
-  //   self.highlight_with::<iced_highlighter::Highlighter>(
-  //     iced_highlighter::Settings {
+  //   self.highlight_with::<Highlighter>(
+  //    Highlighter::Settings {
   //       theme,
   //       token: syntax.to_owned(),
   //     },

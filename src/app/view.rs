@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use crate::{
   CODE_FONT, CreationState, EDITOR_CONTEXT_MENU_WIDTH, EDITOR_FONT_SIZE, Editor, LINE_HEIGHT,
-  Panes, TreeChild, border, button_style,
+  Panes, SettingsCategory, TreeChild, border, button_style,
   colors::Colors,
   components::text_editor::text_editor,
   container_style,
@@ -147,6 +147,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
             right: 10.0,
             bottom: 5.0
           })
+          .on_press(Message::ToggleSettings()),
         ]
         .align_y(Vertical::Center)
         .spacing(10)
@@ -634,66 +635,23 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
       .height(Length::Fill)
       .style(|_| container_style!(background = background_color(Colors::Dark.get_color())));
 
-      let mut text_column = widget::column![];
-      let mut row_number: i32 = 0;
-      let mut text_lines: Vec<String> = vec![];
+      // if span.0.len() == 1 && ["{", "}", "(", ")", "[", "]"].contains(&span.0.as_str()) {
+      //   if let Some(focused) = editor.focused_bracket {
+      //     let r = row_number as usize;
+      //     let c = (text_line.len()) as usize;
 
-      for row in editor.text_column.clone() {
-        let mut text_row = widget::row![];
-        let mut text_line = String::new();
-
-        for span in row {
-          text_line += &span.0;
-
-          fn get_w(t: String, c: Color) -> widget::Text<'static> {
-            widget::text!("{}", t)
-              .font(CODE_FONT)
-              .size(EDITOR_FONT_SIZE)
-              .line_height(LINE_HEIGHT)
-              .style(move |_| widget::text::Style { color: Some(c) })
-          }
-
-          let mut highlighted = false;
-
-          if span.0.len() == 1 && ["{", "}", "(", ")", "[", "]"].contains(&span.0.as_str()) {
-            if let Some(focused) = editor.focused_bracket {
-              let r = row_number as usize;
-              let c = (text_line.len()) as usize;
-
-              if (focused.0.0 == r && focused.0.1 == c) || (focused.1.0 == r && focused.1.1 == c) {
-                highlighted = true;
-                text_row = text_row.push(
-                  widget::container(get_w(span.0.clone(), span.1.clone())).style(|_| {
-                    container_style!(
-                      background = background_color(Colors::get_color(Colors::Highlight))
-                    )
-                  }),
-                )
-              }
-            }
-          }
-
-          if highlighted == false {
-            text_row = text_row.push(get_w(span.0, span.1))
-          }
-        }
-
-        text_lines.push(text_line);
-
-        let row_container = widget::container(text_row)
-          .width(Length::Fill)
-          .height(Length::Shrink);
-
-        text_column = text_column.push(if row_number == editor.editor_state.focused {
-          row_container.style(|_| {
-            container_style!(background = background_color(Colors::Scroller.get_color()))
-          })
-        } else {
-          row_container
-        });
-
-        row_number += 1;
-      }
+      //     if (focused.0.0 == r && focused.0.1 == c) || (focused.1.0 == r && focused.1.1 == c) {
+      //       highlighted = true;
+      //       text_row = text_row.push(
+      //         widget::container(get_w(span.0.clone(), span.1.clone())).style(|_| {
+      //           container_style!(
+      //             background = background_color(Colors::get_color(Colors::Highlight))
+      //           )
+      //         }),
+      //       )
+      //     }
+      //   }
+      // }
 
       let mut path_row = widget::row![];
       for item in editor
@@ -726,9 +684,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
           })
         ]),
         Panes::EditorPane => {
-          if let Some(first_line) = editor.content.line(0)
-            && first_line.text.len() > 0
-          {
+          if editor.editor_state.file_open {
             widget::container(widget::column![
               widget::container(path_row.spacing(10).padding(padding!(left = 20.0)))
                 .padding(3)
@@ -790,12 +746,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                         .padding(padding!(bottom = 0.1))
                         .on_action(|action| {
                           let cloned_action = action.clone();
-                          match action {
-                            extenders::TextEditor::Action::Edit(_) => {
-                              Message::EditContent(cloned_action, true)
-                            }
-                            _ => Message::EditContent(cloned_action, false),
-                          }
+                          Message::EditContent(cloned_action)
                         })
                         .style(
                           move |_, status: extenders::TextEditor::Status| match status {
@@ -805,17 +756,27 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                               )),
                               border: border!(),
                               placeholder: Color::from_rgba(1.0, 1.0, 1.0, 0.8),
-                              value: Colors::Default.get_color(),
+                              value: Colors::White.get_color(),
                               selection: Color::from_rgba(1.0, 1.0, 1.0, 0.1),
                               cursor: Colors::White.get_color(),
                               cursor_width: 2.0
                             },
                           }
+                        )
+                        .highlight_with::<extenders::Highlighter::Highlighter>(
+                          extenders::Highlighter::Settings {
+                            token: editor.editor_state.open_file_extension.clone()
+                          },
+                          |h, _| {
+                            iced_core::text::highlighter::Format {
+                              font: Some(CODE_FONT),
+                              color: Some(h.color()),
+                            }
+                          }
                         ),
                       widget::canvas(&editor.editor_state.indent_lines)
                         .width(Length::Fill)
                         .height(Length::Fill),
-                      text_column
                     ])
                     .id("text-container")
                     .width(Length::Shrink)
@@ -1020,7 +981,127 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
               .padding(padding!(left = 20.0, top = 5.0, bottom = 5.0, right = 5.0)),
             ])
           } else {
-            widget::container(widget::column![])
+            if editor.settings.is_open {
+              widget::container(widget::column![
+                widget::container(
+                  widget::row![
+                    "Settings",
+                    widget::horizontal_space(),
+                    widget::container(
+                      button(helper::svg("return-nc.svg", 18.0))
+                        .style(|_: &Theme, status: widget::button::Status| {
+                          match status {
+                            widget::button::Status::Hovered => {
+                              button_style!(
+                                border = border!(radius = border_radius(3.0)),
+                                background = background_color(Colors::Highlight.get_color())
+                              )
+                            }
+                            _ => button_style!(),
+                          }
+                        })
+                        .width(Length::Shrink)
+                        .padding(3)
+                        .on_press(Message::ToggleSettings())
+                    )
+                  ]
+                  .height(Length::Fill)
+                  .align_y(Vertical::Center)
+                )
+                .width(Length::Fill)
+                .height(30)
+                .padding([0, 10])
+                .style(|_| {
+                  container_style!(background = background_color(Colors::Surface.get_color()))
+                }),
+                widget::horizontal_rule(1).style(|_| {
+                  widget::rule::Style {
+                    color: Colors::Secondary.get_color(),
+                    radius: border_radius(0.0),
+                    fill_mode: widget::rule::FillMode::Full,
+                    snap: false,
+                  }
+                }),
+                widget::container(widget::row![
+                  {
+                    let mut col = widget::column![].width(300).height(Length::Fill);
+                    let items = vec![
+                      ("General", SettingsCategory::General),
+                      ("Editor", SettingsCategory::Editor),
+                      ("Appearance", SettingsCategory::Appearance),
+                    ];
+
+                    for item in items {
+                      col = col.push(widget::column![
+                        button(item.0)
+                          .width(Length::Fill)
+                          .padding([5, 10])
+                          .on_press(Message::SetSettingsCategory(item.1.clone()))
+                          .style(
+                            move |_: &Theme, status: widget::button::Status| match status {
+                              widget::button::Status::Hovered => {
+                                button_style!(
+                                  background =
+                                    background_color(Color::from_rgba(1.0, 1.0, 1.0, 0.04))
+                                )
+                              }
+                              _ => {
+                                if item.1 == editor.settings.category {
+                                  button_style!(
+                                    background =
+                                      background_color(Color::from_rgba(1.0, 1.0, 1.0, 0.04))
+                                  )
+                                } else {
+                                  button_style!()
+                                }
+                              }
+                            },
+                          ),
+                        widget::horizontal_rule(1).style(|_| {
+                          widget::rule::Style {
+                            color: Colors::Secondary.get_color(),
+                            radius: border_radius(0.0),
+                            fill_mode: widget::rule::FillMode::Full,
+                            snap: false,
+                          }
+                        }),
+                      ]);
+                    }
+
+                    col
+                  },
+                  widget::vertical_rule(1).style(|_| {
+                    widget::rule::Style {
+                      color: Colors::Secondary.get_color(),
+                      radius: border_radius(0.0),
+                      fill_mode: widget::rule::FillMode::Full,
+                      snap: false,
+                    }
+                  }),
+                  widget::container(match editor.settings.category {
+                    SettingsCategory::General => widget::column![
+                      widget::text!("General Settings").size(20.0),
+                      widget::column![widget::container(
+                        widget::row![
+                          widget::text!("Confirmation on delete").size(16.0),
+                          button(helper::svg("checkbox-nc.svg", 18.0)).padding(3) // .on_press(Message::SetSettingsCategory(item.1))
+                        ]
+                        .spacing(10)
+                        .align_y(Vertical::Center)
+                      )]
+                    ]
+                    .spacing(20),
+
+                    _ => widget::column![],
+                  })
+                  .padding([8, 20])
+                  .width(Length::Fill)
+                  .height(Length::Fill)
+                ])
+              ])
+            } else {
+              widget::container(widget::column![])
+            }
           }
         }
         .height(Length::Fill)

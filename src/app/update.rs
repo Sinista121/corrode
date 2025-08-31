@@ -10,8 +10,10 @@ use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::{
   EDITOR_CONTEXT_MENU_HEIGHT, EDITOR_CONTEXT_MENU_WIDTH, EDITOR_INDENT_SIZE, Editor, Folder, Panes,
-  TreeChild, colors::Colors, extenders::TextEditor, formatter, get_directory_tree, get_indent,
-  get_text_column, highlighter::Highlighter, lsp, message::Message, vec_to_string,
+  TreeChild,
+  extenders::TextEditor::{self, Content},
+  formatter, get_directory_tree, get_indent, lsp,
+  message::Message,
 };
 
 pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
@@ -19,6 +21,20 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
     Message::Callable(f) => {
       let msg = f();
       update(editor, msg)
+    }
+
+    Message::ToggleSettings() => {
+      if editor.editor_state.open_file.len() > 0 {
+        editor.editor_state.file_open = !editor.editor_state.file_open;
+      }
+
+      editor.settings.is_open = !editor.settings.is_open;
+      Task::none()
+    }
+
+    Message::SetSettingsCategory(category) => {
+      editor.settings.category = category;
+      Task::none()
     }
 
     Message::CloseWindow() => iced::window::close(editor.window_id),
@@ -138,31 +154,25 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
     }
 
     Message::ScrollNumbers(offset) => {
-      if let Some(editor_offset) = editor.editor_state.scroll_offset {
-        if editor_offset.y != offset.y {
-          editor.editor_state.update_scroll_offset(Some(offset));
-          return widget::scrollable::scroll_to::<Message>("number-column", offset);
-        }
-      } else {
-        editor.editor_state.update_scroll_offset(Some(offset));
-        return widget::scrollable::scroll_to::<Message>("number-column", offset);
+      if editor.editor_state.manual_scroll {
+        editor.editor_state.manual_scroll = false;
+        return Task::none();
       }
 
-      Task::none()
+      editor.editor_state.update_scroll_offset(Some(offset));
+      editor.editor_state.manual_scroll_number = true;
+      return widget::scrollable::scroll_to::<Message>("number-column", offset);
     }
 
     Message::ScrollContent(offset) => {
-      if let Some(editor_offset) = editor.editor_state.scroll_offset {
-        if editor_offset.y != offset.y {
-          editor.editor_state.update_scroll_offset(Some(offset));
-          return widget::scrollable::scroll_to::<Message>("content-scroller", offset);
-        }
-      } else {
-        editor.editor_state.update_scroll_offset(Some(offset));
-        return widget::scrollable::scroll_to::<Message>("content-scroller", offset);
+      if editor.editor_state.manual_scroll_number {
+        editor.editor_state.manual_scroll_number = false;
+        return Task::none();
       }
 
-      Task::none()
+      editor.editor_state.update_scroll_offset(Some(offset));
+      editor.editor_state.manual_scroll = true;
+      return widget::scrollable::scroll_to::<Message>("content-scroller", offset);
     }
 
     Message::FormatDocument() => {
@@ -202,15 +212,14 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
         editor.content = TextEditor::Content::with_text(content.as_str());
         editor.editor_state.indent_lines.lines = editor.get_content_lines();
         editor.editor_state.indent_lines.focused_bracket = None;
-        editor.highlighter_instance.set_extension(&ext);
+        editor.editor_state.indent_lines.focused_line = None;
+        editor.editor_state.indent_lines.redraw();
+
+        editor.editor_state.file_open = true;
+        editor.settings.is_open = false;
+        editor.editor_state.open_file_extension = ext.clone();
 
         editor.editor_state.update_focused(-1);
-        editor.text_column = get_text_column(
-          &mut editor.highlighter_instance,
-          &editor.editor_state,
-          &editor.content,
-          &vec![],
-        );
 
         task =
           Task::<Message>::perform(async move { lsp::start_server(ext.clone()).await }, |_| {
@@ -333,6 +342,8 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
       editor.terminal.path = folder.path.clone();
       editor.editor_state.creation_state.folder = folder.path.clone();
       editor.folder = folder.clone();
+      editor.editor_state.open_file = String::new();
+      editor.content = Content::new();
 
       fn watcher_stream(path: String) -> impl iced::futures::Stream<Item = notify::Event> {
         let (tx, rx) = tokio::sync::mpsc::channel::<Result<notify::Event, notify::Error>>(100);
@@ -379,36 +390,8 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
       })
     }
 
-    Message::EditContent(action, highlight) => {
+    Message::EditContent(action) => {
       let cloned_action = action.clone();
-      let mut updated = false;
-
-      fn split_lines_safe(s: &str) -> Vec<&str> {
-        let (mut lines, mut start, mut dq, mut sq, mut esc) = (Vec::new(), 0, false, false, false);
-
-        for (i, c) in s.char_indices() {
-          if esc {
-            esc = false;
-            continue;
-          }
-          match c {
-            '\\' => esc = true,
-            '"' if !sq => dq = !dq,
-            '\'' if !dq => sq = !sq,
-            '\n' if !dq && !sq => {
-              lines.push(&s[start..i]);
-              start = i + 1;
-            }
-            _ => {}
-          }
-        }
-
-        if start < s.len() {
-          lines.push(&s[start..]);
-        }
-
-        lines
-      }
 
       match action {
         TextEditor::Action::Click(_) | TextEditor::Action::Move(_) => {
@@ -446,12 +429,6 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
           match edit {
             TextEditor::Edit::Paste(_) => {
               editor.content.perform(cloned_action);
-              editor.text_column = get_text_column(
-                &mut editor.highlighter_instance,
-                &editor.editor_state,
-                &editor.content,
-                &vec![],
-              );
             }
 
             TextEditor::Edit::Indent => {
@@ -465,10 +442,6 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
               }
             }
             TextEditor::Edit::Enter => {
-              let line_content =
-                vec_to_string(&editor.text_column[editor.editor_state.focused as usize]);
-
-              updated = true;
               let updated_focus = editor.editor_state.focused + 1;
 
               let next_line =
@@ -481,12 +454,20 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
                   });
 
               let mut indent_level = get_indent(&next_line.text.to_string());
-              let indent_size = EDITOR_INDENT_SIZE as usize;
 
               if indent_level == 0 {
-                let current_indent_level = get_indent(&line_content);
-                indent_level = current_indent_level;
+                let current_line = editor
+                  .content
+                  .line(editor.editor_state.focused as usize)
+                  .unwrap_or(TextEditor::Line {
+                    ending: TextEditor::LineEnding::default(),
+                    text: Cow::default(),
+                  });
+
+                indent_level = get_indent(&current_line.text.to_string());
               }
+
+              let indent_size = EDITOR_INDENT_SIZE as usize;
 
               let indentation = " ".repeat(indent_size).repeat(indent_level as usize);
               editor.content.perform(cloned_action);
@@ -496,113 +477,10 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
                   .content
                   .perform(TextEditor::Action::Edit(TextEditor::Edit::Insert(char)));
               }
-
-              let prev_content = &line_content[0..(editor.editor_state.col as usize)];
-              let new_content =
-                indentation + &line_content[(editor.editor_state.col as usize)..line_content.len()];
-
-              editor.text_column[editor.editor_state.focused as usize] = {
-                if prev_content.len() == 0 {
-                  vec![(String::new(), Colors::get_color(Colors::White))]
-                } else {
-                  Highlighter::highlight_code(
-                    &mut editor.highlighter_instance,
-                    editor.editor_state.focused as usize,
-                    prev_content.to_string(),
-                  )
-                }
-              };
-
-              editor.text_column.insert(
-                updated_focus as usize,
-                if new_content.len() == 0 {
-                  vec![(String::new(), Colors::get_color(Colors::White))]
-                } else {
-                  Highlighter::highlight_code(
-                    &mut editor.highlighter_instance,
-                    updated_focus as usize,
-                    new_content.to_string(),
-                  )
-                },
-              );
-
-              if new_content.len() == 0 {
-                updated = false
-              }
             }
 
             TextEditor::Edit::Backspace => {
-              if let Some(selected_lines) = editor.content.selection() {
-                let slines = split_lines_safe(&selected_lines);
-                println!("LINES: {:#?}", slines);
-
-                let mut find_index = 0;
-                for (index, line) in editor.content.lines().enumerate() {
-                  if line.text.contains(slines[0]) == true {
-                    find_index = index;
-                  }
-                }
-
-                println!(
-                  "RANGE: {} - {} - {}",
-                  find_index,
-                  slines.len(),
-                  slines.len() - 1 + find_index
-                );
-
-                let lines: Vec<String> =
-                  editor.content.lines().map(|f| f.text.to_string()).collect();
-
-                let start = &lines[0..find_index];
-                let end = &lines[(slines.len() + find_index)..];
-
-                let combined = [start, end].concat();
-                editor.content = TextEditor::Content::with_text(&combined.join("\n"));
-
-                println!("REPLACED [{}]", &combined.join("\n"));
-
-                editor.content.perform(cloned_action);
-
-                editor.text_column = get_text_column(
-                  &mut editor.highlighter_instance,
-                  &editor.editor_state,
-                  &editor.content,
-                  &editor.text_column,
-                );
-
-                editor.editor_state.update_focused(find_index as i32);
-              } else {
-                let current_line = editor.content.line((editor.editor_state.focused) as usize);
-                if let Some(line_content) = current_line {
-                  let updated_focus = editor.editor_state.focused - 1;
-
-                  if editor.editor_state.col == 0 && editor.editor_state.focused != 0 {
-                    updated = true;
-
-                    if line_content.text.len() == 0 {
-                      editor
-                        .text_column
-                        .remove(editor.editor_state.focused as usize);
-                    } else {
-                      let mut line = vec_to_string(&editor.text_column[updated_focus as usize]);
-
-                      line.push_str(&line_content.text);
-
-                      editor.text_column[updated_focus as usize] = Highlighter::highlight_code(
-                        &mut editor.highlighter_instance,
-                        updated_focus as usize,
-                        line,
-                      );
-
-                      editor
-                        .text_column
-                        .remove(editor.editor_state.focused as usize);
-                    }
-                  }
-                }
-
-                editor.content.perform(cloned_action);
-              }
+              editor.content.perform(cloned_action);
             }
 
             _ => {
@@ -621,40 +499,33 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
 
       let (line, col) = editor.content.cursor_position();
 
-      let find_bracket = editor.highlighter_instance.brackets.iter().filter(|p| {
-        if let Some(end) = p.end {
-          (line >= p.start.0 && line <= end.0) && (col >= p.start.1)
-        } else {
-          false
-        }
-      });
+      // let find_bracket = editor.highlighter_instance.brackets.iter().filter(|p| {
+      //   if let Some(end) = p.end {
+      //     (line >= p.start.0 && line <= end.0) && (col >= p.start.1)
+      //   } else {
+      //     false
+      //   }
+      // });
 
-      // println!("FINDING: {:#?}", find_bracket.clone().last());
-      if let Some(bracket) = find_bracket.last() {
-        if let Some(end) = bracket.end {
-          let brack = Some((bracket.start, end));
-          editor.focused_bracket = brack;
+      // if let Some(bracket) = find_bracket.last() {
+      //   if let Some(end) = bracket.end {
+      //     let brack = Some((bracket.start, end));
+      //     editor.focused_bracket = brack;
 
-          if bracket.start.0 != end.0 {
-            editor.editor_state.indent_lines.focused_bracket = brack;
-            editor.editor_state.indent_lines.redraw();
-          }
-        }
-      } else {
-        editor.focused_bracket = None;
-      }
+      //     if bracket.start.0 != end.0 {
+      //       editor.editor_state.indent_lines.focused_bracket = brack;
+      //       editor.editor_state.indent_lines.redraw();
+      //     }
+      //   }
+      // } else {
+      //   editor.focused_bracket = None;
+      // }
 
       editor.editor_state.update_focused(line as i32);
       editor.editor_state.update_col(col as i32);
 
-      if highlight == true && updated == false {
-        editor.text_column = get_text_column(
-          &mut editor.highlighter_instance,
-          &editor.editor_state,
-          &editor.content,
-          &editor.text_column,
-        );
-      }
+      editor.editor_state.indent_lines.focused_line = Some(line as f32);
+      editor.editor_state.indent_lines.redraw();
 
       Task::none()
     }
