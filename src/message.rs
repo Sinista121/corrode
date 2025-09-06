@@ -1,9 +1,12 @@
 use std::{collections::HashMap, path::PathBuf};
 
-use crate::{extenders::TextEditor::Action, Folder, SettingsCategory, TreeChild};
+use crate::{engines::wrapper::{EngineMessage, EngineWrapper}, extenders::TextEditor::Action, Folder, SettingsCategory, TreeChild};
 use frozen_term::local_terminal;
 use iced::{
-  mouse::Interaction, widget::{pane_grid, scrollable::AbsoluteOffset}, window::{Direction, Id}, Event
+  Event, Size,
+  mouse::Interaction,
+  widget::{pane_grid, scrollable::AbsoluteOffset},
+  window::{Direction, Id},
 };
 
 #[derive(Clone, Debug)]
@@ -35,9 +38,20 @@ pub enum Message {
   DragStart(),
   MinimizeWindow(),
   ToggleMaximize(),
-  MouseClick(), 
+  MouseClick(),
   WatcherInfo(notify::Event),
   DirectoryClick(),
+  SetDirectoryHovered(bool),
   SetSettingsCategory(SettingsCategory),
-  ToggleSettings()
+  ToggleSettings(),
+  ActivateTab(String),
+  CloseTab(String),
+  TreeItemPress(String),
+  TreeItemRelease(Box<Message>),
+  TreeItemHover(String, bool),
+  TreeItemDrag(),
+  TreeItemDrop(),
+  SetDragPos(iced::Point),
+  EditorEnter(bool),
+  EditorDrop(),
 }

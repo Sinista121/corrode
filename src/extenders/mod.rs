@@ -4,3 +4,5 @@ pub mod TextEditor;
 pub mod Click;
 #[allow(non_snake_case)]
 pub mod Highlighter;
+#[allow(non_snake_case)]
+pub mod Scrollable;

@@ -11,8 +11,23 @@ pub fn background_color(c: Color) -> Option<Background> {
   Some(Background::Color(c))
 }
 
-pub fn get_language_svg(ext: &str) -> &str {
-  match ext {
+pub fn line(direction: &str, size: f32) -> widget::Rule<'static> {
+  let mut rule = widget::horizontal_rule(size);
+
+  if direction == "vertical" {
+    rule = widget::vertical_rule(size);
+  }
+
+  rule.style(|_| widget::rule::Style {
+    color: Colors::Secondary.get_color(),
+    radius: border_radius(0.0),
+    fill_mode: widget::rule::FillMode::Full,
+    snap: false,
+  })
+}
+
+pub fn get_language_svg(ext: String) -> &'static str {
+  match ext.as_str() {
     "js" | "mjs" | "cjs" => "js.svg",
     "jsx" | "tsx" => "react.svg",
     "ts" => "ts.svg",
@@ -67,7 +82,6 @@ macro_rules! padding {
 
 #[macro_export]
 macro_rules! border {
-  // This matches (top = 10.0, bottom = 10.0) etc..
   ($($key:ident = $value:expr),*) => {{
     use crate::colors::Colors;
 
@@ -78,7 +92,6 @@ macro_rules! border {
       radius: crate::helper::border_radius(0.0),
     };
 
-    // modifies the struct with key and value.
     $(bord.$key = $value;)*
     bord
   }}

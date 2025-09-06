@@ -1,6 +1,6 @@
 use std::{borrow::Cow, fs, path::PathBuf};
 
-use frozen_term::local_terminal;
+use frozen_term::local_terminal::{self, InputSequence};
 use iced::{
   Event, Point, Task,
   widget::{self, pane_grid},
@@ -10,25 +10,168 @@ use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::{
   EDITOR_CONTEXT_MENU_HEIGHT, EDITOR_CONTEXT_MENU_WIDTH, EDITOR_INDENT_SIZE, Editor, Folder, Panes,
-  TreeChild,
+  TabFile, TreeChild,
+  engines::wrapper::{EngineMessage, EngineWrapper},
   extenders::TextEditor::{self, Content},
   formatter, get_directory_tree, get_indent, lsp,
   message::Message,
 };
 
 pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
+  fn open_file(editor: &mut Editor, path: String, content: String) -> Task<Message> {
+    let mut task: Task<Message> = Task::none();
+    let extension = path.split(".").last().map(|ext| ext.to_string());
+    if let Some(ext) = extension {
+      if let Some(TreeChild::File { is_open, .. }) =
+        editor.folder.tree.get_mut(&editor.editor_state.open_file)
+      {
+        *is_open = false;
+      }
+
+      if let Some(TreeChild::File { is_open, .. }) = editor.folder.tree.get_mut(&path) {
+        editor.editor_state.open_file = path.clone();
+        *is_open = true;
+      }
+
+      editor.content = TextEditor::Content::with_text(content.as_str());
+      editor
+        .editor_state
+        .indent_lines
+        .reset_lines(editor.get_content_lines());
+
+      editor.editor_state.indent_lines.redraw();
+
+      editor.editor_state.file_open = true;
+      editor.settings.is_open = false;
+      editor.editor_state.open_file_extension = ext.clone();
+
+      if let Some(prev_tab) = editor.editor_state.tabs.iter_mut().find(|t| t.is_open) {
+        prev_tab.is_open = false;
+      }
+
+      if let Some(tab_file) = editor.editor_state.tabs.iter_mut().find(|t| t.path == path) {
+        tab_file.is_open = true;
+      } else {
+        editor.editor_state.tabs.push(TabFile {
+          path: path.clone(),
+          is_open: true,
+        });
+      }
+
+      editor.editor_state.context_menu = None;
+
+      editor.editor_state.update_focused(-1);
+      editor.editor_state.editor_bounds = iced::Size {
+        width: 0.0,
+        height: 0.0,
+      };
+
+      // task =
+      //   Task::<Message>::perform(async move { lsp::start_server(ext.clone()).await }, |_| {
+      //     Message::None()
+      //   });
+    }
+
+    Task::batch(vec![
+      widget::container::visible_bounds("editor-container").map(Message::EditorBounds),
+      task,
+      iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus::<
+        Message,
+      >()),
+    ])
+  }
+
   match message {
     Message::Callable(f) => {
       let msg = f();
       update(editor, msg)
     }
 
+    Message::EditorDrop() => {
+      if let Some(path) = editor.editor_state.drag_item.clone() {
+        if let Some(TreeChild::File { content, .. }) = editor.folder.tree.get(&path) {
+          return open_file(editor, path, content.to_string());
+        }
+      }
+
+      Task::none()
+    }
+
+    Message::EditorEnter(state) => {
+      if editor.editor_state.dragging {
+        editor.editor_state.editor_drop_active = state;
+      }
+
+      Task::none()
+    }
+
+    Message::TreeItemDrag() => {
+      if let Some(_) = &editor.editor_state.drag_item {
+        editor.editor_state.dragging = true;
+      }
+
+      Task::none()
+    }
+
+    Message::TreeItemDrop() => {
+      println!("DROPPED AT {:#?}", editor.editor_state.drag_pos);
+
+      editor.editor_state.dropped = true;
+      editor.editor_state.drag_item = None;
+      editor.editor_state.dragging = false;
+      editor.editor_state.editor_drop_active = false;
+
+      Task::none()
+    }
+
+    Message::SetDragPos(point) => {
+      if editor.editor_state.dropped {
+        editor.editor_state.dropped = false;
+      }
+
+      editor.editor_state.drag_pos = point;
+      Task::none()
+    }
+
+    Message::TreeItemRelease(msg) => {
+      editor.editor_state.drag_item = None;
+
+      if editor.editor_state.dragging {
+        editor.editor_state.dragging = false;
+        Task::none()
+      } else {
+        Task::perform(async {}, |_| *msg)
+      }
+    }
+
+    Message::TreeItemHover(path, state) => {
+      if let Some(child) = editor.folder.tree.get_mut(&path) {
+        match child {
+          TreeChild::File { is_hovered, .. } | TreeChild::Dir { is_hovered, .. } => {
+            *is_hovered = state;
+          }
+
+          _ => {}
+        }
+      }
+
+      Task::none()
+    }
+
+    Message::TreeItemPress(path) => {
+      editor.editor_state.drag_item = Some(path);
+      Task::none()
+    }
+
     Message::ToggleSettings() => {
-      if editor.editor_state.open_file.len() > 0 {
-        editor.editor_state.file_open = !editor.editor_state.file_open;
+      if editor.editor_state.file_open {
+        editor.editor_state.file_open = false;
+      } else if editor.editor_state.tabs.len() > 0 {
+        editor.editor_state.file_open = true;
       }
 
       editor.settings.is_open = !editor.settings.is_open;
+
       Task::none()
     }
 
@@ -38,6 +181,11 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
     }
 
     Message::CloseWindow() => iced::window::close(editor.window_id),
+
+    Message::SetDirectoryHovered(state) => {
+      editor.directory_hovered = state;
+      Task::none()
+    }
 
     Message::DragStart() => {
       editor.maximized = false;
@@ -77,6 +225,7 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
     }
 
     Message::DirectoryClick() => {
+      editor.editor_state.context_menu = None;
       editor.editor_state.creation_state.folder = editor.folder.path.clone();
       Task::none()
     }
@@ -95,8 +244,18 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
           iced::window::Event::Resized(s) => {
             editor.window_size = s;
           }
+          iced::window::Event::FileHovered(p) => {
+            println!("FILE!: {:#?}", p);
+            editor.editor_state.drag_item = p.to_str().and_then(|s| Some(s.to_string()));
+          }
+          iced::window::Event::FileDropped(_) => {
+            return Task::perform(async {}, |_| Message::TreeItemDrop());
+          }
           _ => {}
         },
+        // iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+        //   editor.editor_state.drag_pos = position;
+        // }
         _ => {}
       }
 
@@ -149,19 +308,26 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
     }
 
     Message::ResizePanes(pane_grid::ResizeEvent { split, ratio }) => {
+      if editor.directory_hovered {
+        editor.directory_hovered = false;
+      }
+
       editor.pane_state.resize(split, ratio);
       Task::none()
     }
 
     Message::ScrollNumbers(offset) => {
-      if editor.editor_state.manual_scroll {
-        editor.editor_state.manual_scroll = false;
-        return Task::none();
-      }
+      editor.editor_state.scrollable_offset = offset.y;
+      Task::none()
 
-      editor.editor_state.update_scroll_offset(Some(offset));
-      editor.editor_state.manual_scroll_number = true;
-      return widget::scrollable::scroll_to::<Message>("number-column", offset);
+      // if editor.editor_state.manual_scroll {
+      //   editor.editor_state.manual_scroll = false;
+      //   return Task::none();
+      // }
+
+      // editor.editor_state.update_scroll_offset(Some(offset));
+      // editor.editor_state.manual_scroll_number = true;
+      // return widget::scrollable::scroll_to::<Message>("number-column", offset);
     }
 
     Message::ScrollContent(offset) => {
@@ -188,53 +354,53 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
 
     Message::EditorBounds(rect) => {
       if let Some(bounds) = rect {
-        println!("{:#?}", bounds);
         editor.editor_state.bounds = bounds;
       }
       Task::none()
     }
 
-    Message::OpenFile(path, content) => {
-      let mut task: Task<Message> = Task::none();
-      let extension = path.split(".").last().map(|ext| ext.to_string());
-      if let Some(ext) = extension {
-        if let Some(TreeChild::File { is_open, .. }) =
-          editor.folder.tree.get_mut(&editor.editor_state.open_file)
-        {
+    Message::CloseTab(path) => {
+      if let Some(tab_file_index) = editor.editor_state.tabs.iter().position(|t| t.path == path) {
+        editor.editor_state.tabs.remove(tab_file_index);
+
+        if let Some(TreeChild::File { is_open, .. }) = editor.folder.tree.get_mut(&path) {
           *is_open = false;
         }
 
-        if let Some(TreeChild::File { is_open, .. }) = editor.folder.tree.get_mut(&path) {
-          editor.editor_state.open_file = path;
-          *is_open = true;
+        if let Some(last_tab) = editor.editor_state.tabs.last_mut() {
+          last_tab.is_open = true;
+          let tab_path = last_tab.path.clone();
+
+          if let Some(TreeChild::File { content, .. }) = editor.folder.tree.get(&last_tab.path) {
+            return open_file(editor, tab_path, content.to_string());
+          }
+        } else {
+          editor.editor_state.file_open = false;
         }
-
-        editor.content = TextEditor::Content::with_text(content.as_str());
-        editor.editor_state.indent_lines.lines = editor.get_content_lines();
-        editor.editor_state.indent_lines.focused_bracket = None;
-        editor.editor_state.indent_lines.focused_line = None;
-        editor.editor_state.indent_lines.redraw();
-
-        editor.editor_state.file_open = true;
-        editor.settings.is_open = false;
-        editor.editor_state.open_file_extension = ext.clone();
-
-        editor.editor_state.update_focused(-1);
-
-        task =
-          Task::<Message>::perform(async move { lsp::start_server(ext.clone()).await }, |_| {
-            Message::None()
-          });
       }
 
-      Task::batch(vec![
-        widget::container::visible_bounds("text-container").map(Message::EditorBounds),
-        task,
-        iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus::<
-          Message,
-        >()),
-      ])
+      Task::none()
     }
+
+    Message::ActivateTab(path) => {
+      if let Some(prev_tab) = editor.editor_state.tabs.iter_mut().find(|t| t.is_open) {
+        if prev_tab.path != path {
+          prev_tab.is_open = false;
+
+          if let Some(tab_file) = editor.editor_state.tabs.iter_mut().find(|t| t.path == path) {
+            tab_file.is_open = true;
+
+            if let Some(TreeChild::File { content, .. }) = editor.folder.tree.get(&path) {
+              return open_file(editor, path, content.to_string());
+            }
+          }
+        }
+      }
+
+      Task::none()
+    }
+
+    Message::OpenFile(path, content) => open_file(editor, path, content),
 
     Message::EditTree(tree) => {
       editor.folder.tree = tree;
@@ -318,6 +484,7 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
                 path.into(),
                 TreeChild::Dir {
                   is_open: false,
+                  is_hovered: false,
                   path: path.into(),
                   children: vec![],
                 },
@@ -372,7 +539,15 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
         })
       }
 
-      Task::stream(watcher_stream(folder.path.clone())).map(Message::WatcherInfo)
+      Task::batch([
+        editor
+          .local_term
+          .inject_input(InputSequence::Raw(
+            format!("cd {}\rcls\r", folder.path.clone()).into_bytes(),
+          ))
+          .map(Message::Terminal),
+        Task::stream(watcher_stream(folder.path.clone())).map(Message::WatcherInfo),
+      ])
     }
 
     Message::GetFolderDirectory(name, path) => {
@@ -392,8 +567,23 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
 
     Message::EditContent(action) => {
       let cloned_action = action.clone();
+      let mut is_focus = true;
 
       match action {
+        TextEditor::Action::UpdateEngine(msg) => {
+          if let Some(engine) = editor.editor_state.engine.as_mut() {
+            match engine {
+              EngineWrapper::Vim(v) => match msg {
+                EngineMessage::UpdateMode(mode) => {
+                  v.mode = mode;
+                }
+              },
+
+              _ => {}
+            }
+          }
+        }
+
         TextEditor::Action::Click(_) | TextEditor::Action::Move(_) => {
           if let Some(_) = editor.editor_state.context_menu {
             editor.editor_state.update_context_menu(None);
@@ -402,7 +592,14 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
           editor.content.perform(cloned_action);
         }
 
+        TextEditor::Action::Bounds(bounds) => {
+          editor.editor_state.editor_bounds = bounds;
+          is_focus = false;
+        }
+
         TextEditor::Action::RightClick(pos) => {
+          is_focus = false;
+
           if let Some(scroll_offset) = editor.editor_state.scroll_offset {
             fn formula(v: f32, max: f32, w: f32) -> f32 {
               v.clamp(0.0, (max - w).max(0.0))
@@ -427,10 +624,6 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
 
         TextEditor::Action::Edit(edit) => {
           match edit {
-            TextEditor::Edit::Paste(_) => {
-              editor.content.perform(cloned_action);
-            }
-
             TextEditor::Edit::Indent => {
               let indent_size = EDITOR_INDENT_SIZE as usize;
               let indentation = " ".repeat(indent_size);
@@ -441,6 +634,7 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
                   .perform(TextEditor::Action::Edit(TextEditor::Edit::Insert(char)));
               }
             }
+
             TextEditor::Edit::Enter => {
               let updated_focus = editor.editor_state.focused + 1;
 
@@ -521,11 +715,13 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
       //   editor.focused_bracket = None;
       // }
 
-      editor.editor_state.update_focused(line as i32);
-      editor.editor_state.update_col(col as i32);
+      if is_focus {
+        editor.editor_state.update_focused(line as i32);
+        editor.editor_state.update_col(col as i32);
 
-      editor.editor_state.indent_lines.focused_line = Some(line as f32);
-      editor.editor_state.indent_lines.redraw();
+        editor.editor_state.indent_lines.focused_line = Some(line as f32);
+        editor.editor_state.indent_lines.redraw();
+      }
 
       Task::none()
     }

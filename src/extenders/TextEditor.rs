@@ -1,36 +1,4 @@
-//! Text editors display a multi-line text input for text editing.
-//!
-//! # Example
-//! ```no_run
-//! # mod iced { pub mod widget { pub use iced_widget::*; } pub use iced_widget::Renderer; pub use iced_widget::core::*; }
-//! # pub type Element<'a, Message> = iced_widget::core::Element<'a, Message, iced_widget::Theme, iced_widget::Renderer>;
-//! #
-//! use iced::widget::text_editor;
-//!
-//! struct State {
-//!    content: text_editor::Content,
-//! }
-//!
-//! #[derive(Debug, Clone)]
-//! enum Message {
-//!     Edit(text_editor::Action)
-//! }
-//!
-//! fn view(state: &State) -> Element<'_, Message> {
-//!     text_editor(&state.content)
-//!         .placeholder("Type something here...")
-//!         .on_action(Message::Edit)
-//!         .into()
-//! }
-//!
-//! fn update(state: &mut State, message: Message) {
-//!     match message {
-//!         Message::Edit(action) => {
-//!             state.content.perform(action);
-//!         }
-//!     }
-//! }
-//! ```
+use crate::colors::Colors;
 use crate::core::alignment;
 use crate::core::clipboard::{self, Clipboard};
 use crate::core::input_method;
@@ -50,8 +18,11 @@ use crate::core::{
   Background, Border, Color, Element, Event, InputMethod, Length, Padding, Pixels, Point,
   Rectangle, Shell, Size, SmolStr, Theme, Vector,
 };
+use crate::engines::wrapper::{EditorMode, EngineMessage, EngineWrapper};
 use crate::extenders::Click::{Click, Kind};
-use crate::extenders::Highlighter::Highlighter as CustomHighlighter;
+use crate::extenders::Highlighter::CustomHighlighter;
+use crate::helper::border_radius;
+use crate::{EDITOR_FONT_SIZE, EDITOR_INDENT_SIZE, LINE_HEIGHT_PX, get_indent};
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -60,9 +31,12 @@ use std::ops::DerefMut;
 use std::ops::Range;
 use std::sync::Arc;
 
-use iced::widget::text_editor::Action as TAction;
+use iced::advanced::graphics::geometry::Frame;
+use iced::advanced::graphics::text::cosmic_text;
+use iced::border::Radius;
+use iced::widget::text_editor::{Action as TAction, Motion};
 
-pub use text::editor::{Edit, Line, LineEnding, Motion};
+pub use text::editor::{Edit, Line, LineEnding};
 
 #[derive(Clone, Debug)]
 pub enum Action {
@@ -84,6 +58,10 @@ pub enum Action {
   RightClick(Point),
   /// Drag the mouse on the [`Editor`] to the given [`Point`].
   Drag(Point),
+  // Gives the editor bounds.
+  Bounds(Size),
+  /// Update the text engine.
+  UpdateEngine(EngineMessage),
   /// Scroll the [`Editor`] a certain amount of lines.
   Scroll {
     /// The amount of lines to scroll.
@@ -91,7 +69,36 @@ pub enum Action {
   },
 }
 
-impl From<Action> for Option<iced::widget::text_editor::Action> {
+/// A cursor movement.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum _TMotion {
+  /// Move left.
+  Left,
+  /// Move right.
+  Right,
+  /// Move up.
+  Up,
+  /// Move down.
+  Down,
+  /// Move to the left boundary of a word.
+  WordLeft,
+  /// Move to the right boundary of a word.
+  WordRight,
+  /// Move to the start of the line.
+  Home,
+  /// Move to the end of the line.
+  End,
+  /// Move to the start of the previous window.
+  PageUp,
+  /// Move to the start of the next window.
+  PageDown,
+  /// Move to the start of the text.
+  DocumentStart,
+  /// Move to the end of the text.
+  DocumentEnd,
+}
+
+impl From<Action> for Option<TAction> {
   fn from(action: Action) -> Self {
     match action {
       Action::Move(m) => Some(TAction::Move(m)),
@@ -104,43 +111,13 @@ impl From<Action> for Option<iced::widget::text_editor::Action> {
       Action::SelectLine => Some(TAction::SelectLine),
       Action::SelectWord => Some(TAction::SelectWord),
       Action::RightClick(_) => None,
+      Action::Bounds(_) => None,
+      Action::UpdateEngine(_) => None,
     }
   }
 }
 
 /// A multi-line text input.
-///
-/// # Example
-/// ```no_run
-/// # mod iced { pub mod widget { pub use iced_widget::*; } pub use iced_widget::Renderer; pub use iced_widget::core::*; }
-/// # pub type Element<'a, Message> = iced_widget::core::Element<'a, Message, iced_widget::Theme, iced_widget::Renderer>;
-/// #
-/// use iced::widget::text_editor;
-///
-/// struct State {
-///    content: text_editor::Content,
-/// }
-///
-/// #[derive(Debug, Clone)]
-/// enum Message {
-///     Edit(text_editor::Action)
-/// }
-///
-/// fn view(state: &State) -> Element<'_, Message> {
-///     text_editor(&state.content)
-///         .placeholder("Type something here...")
-///         .on_action(Message::Edit)
-///         .into()
-/// }
-///
-/// fn update(state: &mut State, message: Message) {
-///     match message {
-///         Message::Edit(action) => {
-///             state.content.perform(action);
-///         }
-///     }
-/// }
-/// ```
 #[allow(missing_debug_implementations)]
 pub struct TextEditor<'a, Highlighter, Message, Theme = crate::Theme, Renderer = crate::Renderer>
 where
@@ -148,12 +125,15 @@ where
   Theme: Catalog,
   Renderer: text::Renderer,
 {
-  content: &'a Content<Renderer>,
+  pub content: &'a Content<Renderer>,
   placeholder: Option<text::Fragment<'a>>,
   font: Option<Renderer::Font>,
   text_size: Option<Pixels>,
   line_height: LineHeight,
+  bounds: Size,
+  bounds_initiated: bool,
   width: Length,
+  min_width: f32,
   height: Length,
   min_height: f32,
   max_height: f32,
@@ -166,6 +146,8 @@ where
   highlighter_format: fn(&Highlighter::Highlight, &Theme) -> highlighter::Format<Renderer::Font>,
   last_status: Option<Status>,
   blink: bool,
+  is_modal: bool,
+  engine: &'a Option<EngineWrapper>,
 }
 
 impl<'a, Message, Theme, Renderer> TextEditor<'a, highlighter::PlainText, Message, Theme, Renderer>
@@ -174,16 +156,23 @@ where
   Renderer: text::Renderer,
 {
   /// Creates new [`TextEditor`] with the given [`Content`].
-  pub fn new(content: &'a Content<Renderer>) -> Self {
+  pub fn new(
+    content: &'a Content<Renderer>,
+    engine: &'a Option<EngineWrapper>,
+    is_modal: bool,
+  ) -> Self {
     Self {
       content,
       placeholder: None,
       font: None,
       text_size: None,
       line_height: LineHeight::default(),
+      bounds: Size::new(0.0, 0.0),
+      bounds_initiated: false,
       width: Length::Fill,
       height: Length::Shrink,
       min_height: 0.0,
+      min_width: 0.0,
       max_height: f32::INFINITY,
       padding: Padding::new(5.0),
       wrapping: Wrapping::default(),
@@ -194,6 +183,8 @@ where
       highlighter_format: |_highlight, _theme| highlighter::Format::default(),
       last_status: None,
       blink: true,
+      is_modal: is_modal,
+      engine: engine,
     }
   }
 }
@@ -217,6 +208,11 @@ where
     self
   }
 
+  pub fn set_old_bounds(mut self, bounds: Size) -> Self {
+    self.bounds = bounds;
+    self
+  }
+
   /// Sets the width of the [`TextEditor`].
   pub fn width(mut self, width: impl Into<Pixels>) -> Self {
     self.width = Length::from(width.into());
@@ -226,6 +222,17 @@ where
   /// Sets the height of the [`TextEditor`].
   pub fn height(mut self, height: impl Into<Length>) -> Self {
     self.height = height.into();
+    self
+  }
+
+  pub fn set_bound(mut self, state: bool) -> Self {
+    self.bounds_initiated = state;
+    self
+  }
+
+  /// Sets the minimum width of the [`TextEditor`].
+  pub fn min_width(mut self, min_width: impl Into<Pixels>) -> Self {
+    self.min_width = min_width.into().0;
     self
   }
 
@@ -314,7 +321,10 @@ where
       font: self.font,
       text_size: self.text_size,
       line_height: self.line_height,
+      bounds: self.bounds,
+      bounds_initiated: self.bounds_initiated,
       width: self.width,
+      min_width: self.min_width,
       height: self.height,
       min_height: self.min_height,
       max_height: self.max_height,
@@ -327,6 +337,8 @@ where
       highlighter_format: to_format,
       last_status: self.last_status,
       blink: self.blink,
+      is_modal: self.is_modal,
+      engine: self.engine,
     }
   }
 
@@ -351,17 +363,9 @@ where
     self
   }
 
-  /// Sets the style class of the [`TextEditor`].
-  // #[cfg(feature = "advanced")]
-  // #[must_use]
-  // pub fn class(mut self, class: impl Into<Theme::Class<'a>>) -> Self {
-  //   self.class = class.into();
-  //   self
-  // }
-
   fn input_method<'b>(
     &self,
-    state: &'b State<Highlighter>,
+    state: &'b State<CustomHighlighter>,
     renderer: &Renderer,
     layout: Layout<'_>,
   ) -> InputMethod<&'b str> {
@@ -399,15 +403,21 @@ where
 }
 
 /// The content of a [`TextEditor`].
-pub struct Content<R = crate::Renderer>(RefCell<Internal<R>>)
+// pub struct Content<R = crate::Renderer>(pub RefCell<Internal<R>>)
+// where
+//   R: text::Renderer;
+use iced::advanced::graphics;
+
+pub struct Content<R = crate::Renderer>(pub RefCell<Internal<R>>)
 where
   R: text::Renderer;
 
-struct Internal<R>
+#[derive(Clone)]
+pub struct Internal<R>
 where
   R: text::Renderer,
 {
-  editor: R::Editor,
+  pub editor: R::Editor,
   is_dirty: bool,
 }
 
@@ -599,7 +609,7 @@ impl<Highlighter, Message, Theme, Renderer> Widget<Message, Theme, Renderer>
 where
   Highlighter: text::Highlighter,
   Theme: Catalog,
-  Renderer: text::Renderer,
+  Renderer: iced_core::Renderer + text::Renderer,
 {
   fn tag(&self) -> widget::tree::Tag {
     widget::tree::Tag::of::<State<Highlighter>>()
@@ -632,6 +642,13 @@ where
     limits: &layout::Limits,
   ) -> crate::core::layout::Node {
     let mut internal = self.content.0.borrow_mut();
+
+    // if !self.bounds_initiated {
+    //   self.width = Length::Fixed(internal.editor.min_bounds().width + 50.0);
+    // }
+
+    // self.content.perform();
+
     let state = tree.state.downcast_mut::<State<Highlighter>>();
 
     if state.highlighter_format_address != self.highlighter_format as usize {
@@ -652,6 +669,7 @@ where
     let limits = limits
       .width(self.width)
       .height(self.height)
+      .min_width(self.min_width)
       .min_height(self.min_height)
       .max_height(self.max_height);
 
@@ -694,7 +712,17 @@ where
       return;
     };
 
-    let state = tree.state.downcast_mut::<State<Highlighter>>();
+    //BOUNDS LOGIC
+    if !self.bounds_initiated {
+      let min_bounds = {
+        let internal = self.content.0.borrow_mut();
+        internal.editor.min_bounds()
+      };
+
+      shell.publish(on_edit(Action::Bounds(min_bounds)));
+    }
+
+    let state = tree.state.downcast_mut::<State<CustomHighlighter>>();
     let is_redraw = matches!(event, Event::Window(window::Event::RedrawRequested(_now)),);
 
     match event {
@@ -718,8 +746,9 @@ where
         {
           focus.now = *now;
 
-          let millis_until_redraw = Focus::CURSOR_BLINK_INTERVAL_MILLIS
-            - (focus.now - focus.updated_at).as_millis() % Focus::CURSOR_BLINK_INTERVAL_MILLIS;
+          let elapsed = (focus.now - focus.updated_at).as_millis();
+          let millis_until_redraw =
+            Focus::CURSOR_BLINK_INTERVAL_MILLIS - elapsed % Focus::CURSOR_BLINK_INTERVAL_MILLIS;
 
           shell.request_redraw_at(focus.now + Duration::from_millis(millis_until_redraw as u64));
         }
@@ -734,6 +763,7 @@ where
       self.padding,
       cursor,
       self.key_binding.as_deref(),
+      self.engine,
     ) {
       match update {
         Update::Click(click) => {
@@ -796,10 +826,10 @@ where
           }
         },
         Update::Binding(binding) => {
-          fn apply_binding<H: text::Highlighter, R: text::Renderer, Message>(
+          fn apply_binding<R: text::Renderer, Message>(
             binding: Binding<Message>,
             content: &Content<R>,
-            state: &mut State<H>,
+            state: &mut State<CustomHighlighter>,
             on_edit: &dyn Fn(Action) -> Message,
             clipboard: &mut dyn Clipboard,
             shell: &mut Shell<'_, Message>,
@@ -846,7 +876,6 @@ where
               Binding::Insert(c) => {
                 publish(Action::Edit(Edit::Insert(c)));
               }
-
               Binding::Enter => {
                 publish(Action::Edit(Edit::Enter));
               }
@@ -859,10 +888,8 @@ where
               Binding::Indent => {
                 publish(Action::Edit(Edit::Indent));
               }
-              Binding::Sequence(sequence) => {
-                for binding in sequence {
-                  apply_binding(binding, content, state, on_edit, clipboard, shell);
-                }
+              Binding::UpdateEngine(engine) => {
+                publish(Action::UpdateEngine(engine));
               }
               Binding::Custom(message) => {
                 shell.publish(message);
@@ -918,7 +945,7 @@ where
     _defaults: &renderer::Style,
     layout: Layout<'_>,
     _cursor: mouse::Cursor,
-    _viewport: &Rectangle,
+    viewport: &Rectangle,
   ) {
     let bounds = layout.bounds();
 
@@ -976,45 +1003,180 @@ where
 
     let translation = text_bounds.position() - Point::ORIGIN;
 
+    if let Some(intersection_bounds) = text_bounds.intersection(viewport) {
+      renderer.with_layer(intersection_bounds, |r| {
+        let lines = (0..)
+          .map(|i| internal.editor.line(i))
+          .take_while(Option::is_some)
+          .flatten();
+
+        let indent_width = 1.0;
+        let mut last_indent_level = 0;
+
+        for (i, curr_line) in lines.enumerate() {
+          let indent_size = EDITOR_INDENT_SIZE as usize;
+          let line_height = LINE_HEIGHT_PX;
+          let char_size = Size::new(indent_width, line_height);
+
+          let line = curr_line.text.to_string();
+
+          let mut indent_level = get_indent(&line);
+          if line.len() == 0 {
+            indent_level = last_indent_level;
+          }
+
+          // let editor = graphics::text::Editor::with_text(&contents);
+          // let buff_line = editor.buffer().lines[0].clone();
+          // let layout = buff_line.layout_opt().unwrap()[0].clone();
+          // let cwidth = layout.glyphs[0].w; // 0.64
+
+          let cwidth = 0.63;
+
+          for level in 0..indent_level {
+            let mut x = ((level as f32) * (EDITOR_FONT_SIZE * cwidth) * indent_size as f32).round();
+            if x == 0.0 {
+              x += indent_width;
+            }
+
+            let y = (i as f32 * line_height).round();
+
+            // if let Some(bracket) = self.focused_bracket {
+            //   let line = &self.lines[bracket.0.0];
+            //   let indent = get_indent(line);
+
+            //   if i > bracket.0.0 && i < bracket.1.0 && level == indent {
+            //     frame.stroke(
+            //       &path,
+            //       stroke.with_color(Colors::get_color(Colors::IndentHighlight)),
+            //     )
+            //   } else {
+            //     frame.stroke(&path, stroke);
+            //   }
+            // } else {}
+
+            let rect = Rectangle::new(Point { x, y } + translation, char_size);
+
+            r.fill_quad(
+              renderer::Quad {
+                bounds: rect,
+                snap: false,
+                ..renderer::Quad::default()
+              },
+              Colors::IndentHighlight.get_color(),
+            );
+          }
+
+          last_indent_level = indent_level;
+        }
+      });
+    }
+
     if let Some(focus) = state.focus.as_ref() {
       match internal.editor.cursor() {
         Cursor::Caret(position) if focus.is_cursor_visible() => {
-          let cursor = Rectangle::new(
-            position + translation,
-            Size::new(
-              style.cursor_width,
-              self
-                .line_height
-                .to_absolute(self.text_size.unwrap_or_else(|| renderer.default_size()))
-                .into(),
-            ),
+          let char_size = Size::new(
+            style.cursor_width,
+            self
+              .line_height
+              .to_absolute(self.text_size.unwrap_or_else(|| renderer.default_size()))
+              .into(),
           );
 
-          if let Some(clipped_cursor) = text_bounds.intersection(&cursor) {
-            renderer.fill_quad(
-              renderer::Quad {
-                bounds: clipped_cursor,
-                ..renderer::Quad::default()
-              },
-              style.cursor,
-            );
+          let cursor = Rectangle::new(position + translation, char_size);
+
+          let cursor_position = internal.editor.cursor_position();
+          let char = internal
+            .editor
+            .line(cursor_position.0)
+            .and_then(|line| line.text.chars().nth(cursor_position.1));
+
+          if let Some(intersection) = text_bounds.intersection(viewport) {
+            if let Some(clipped_cursor) = text_bounds.intersection(&cursor) {
+              renderer.with_layer(intersection, |r| {
+                r.fill_quad(
+                  renderer::Quad {
+                    bounds: clipped_cursor,
+                    ..renderer::Quad::default()
+                  },
+                  style.cursor,
+                );
+
+                if let Some(character) = char {
+                  r.fill_text(
+                    Text {
+                      content: character.to_string(),
+                      bounds: char_size,
+                      size: self.text_size.unwrap_or_else(|| r.default_size()),
+                      line_height: self.line_height,
+                      font,
+                      align_x: text::Alignment::Default,
+                      align_y: alignment::Vertical::Top,
+                      shaping: text::Shaping::Advanced,
+                      wrapping: self.wrapping,
+                    },
+                    position + translation + iced::Vector::new(0.0, 0.5),
+                    Color::BLACK,
+                    text_bounds,
+                  );
+                }
+              });
+            }
           }
         }
         Cursor::Selection(ranges) => {
+          // println!(
+          //   "TOTAL: {} | RANGES: {}",
+          //   all_lines.clone().count(),
+          //   ranges.len()
+          // );
+
+          let mut count = 0;
           for range in ranges
             .into_iter()
             .filter_map(|range| text_bounds.intersection(&(range + translation)))
           {
+            // println!("RANGE: {:#?}", range);
             renderer.fill_quad(
               renderer::Quad {
                 bounds: range,
+                border: border!(
+                  radius = Radius {
+                    bottom_left: 0.0,
+                    bottom_right: 3.0,
+                    top_left: 0.0,
+                    top_right: 0.0
+                  }
+                ),
                 ..renderer::Quad::default()
               },
               style.selection,
             );
+
+            renderer.fill_quad(
+              renderer::Quad {
+                bounds: Rectangle {
+                  x: range.x + range.width - 1.0,
+                  y: range.y,
+                  width: 10.0,
+                  height: range.height,
+                },
+                border: border!(
+                  radius = Radius {
+                    bottom_left: 0.0,
+                    bottom_right: -3.0,
+                    top_left: 0.0,
+                    top_right: -3.0
+                  }
+                ),
+                ..renderer::Quad::default()
+              },
+              style.selection,
+            );
+
+            count += 1;
           }
         }
-        Cursor::Caret(_) => {}
+        _ => {}
       }
     }
   }
@@ -1098,10 +1260,10 @@ pub enum Binding<Message> {
   Delete,
   // Insert Indent (TAB) character.
   Indent,
-  /// A sequence of bindings to execute.
-  Sequence(Vec<Self>),
   /// Produce the given message.
   Custom(Message),
+  /// Update Engine
+  UpdateEngine(EngineMessage),
 }
 
 /// A key press.
@@ -1119,7 +1281,7 @@ pub struct KeyPress {
 
 impl<Message> Binding<Message> {
   /// Returns the default [`Binding`] for the given key press.
-  pub fn from_key_press(event: KeyPress) -> Option<Self> {
+  pub fn from_key_press(engine: &Option<EngineWrapper>, event: KeyPress) -> Option<Self> {
     let KeyPress {
       key,
       modifiers,
@@ -1133,14 +1295,30 @@ impl<Message> Binding<Message> {
 
     match key.as_ref() {
       keyboard::Key::Named(key::Named::Enter) => Some(Self::Enter),
-      keyboard::Key::Named(key::Named::Backspace) => Some(Self::Backspace),
+      keyboard::Key::Named(key::Named::Backspace) => {
+        if let Some(e) = engine {
+          match e.get_state() {
+            EditorMode::Normal => return Some(Self::Move(Motion::Left)),
+            EditorMode::Visual(_) => return Some(Self::Select(Motion::Left)),
+            _ => {}
+          }
+        }
+
+        Some(Self::Backspace)
+      }
+      keyboard::Key::Named(key::Named::Escape) => {
+        if let Some(e) = engine {
+          return e.handle_escape();
+        }
+
+        None
+      }
       keyboard::Key::Named(key::Named::Tab) => Some(Self::Indent),
       keyboard::Key::Named(key::Named::Delete)
         if text.is_none() || text.as_deref() == Some("\u{7f}") =>
       {
         Some(Self::Delete)
       }
-      keyboard::Key::Named(key::Named::Escape) => Some(Self::Unfocus),
       keyboard::Key::Character("c") if modifiers.command() => Some(Self::Copy),
       keyboard::Key::Character("x") if modifiers.command() => Some(Self::Cut),
       keyboard::Key::Character("v") if modifiers.command() && !modifiers.alt() => Some(Self::Paste),
@@ -1149,9 +1327,14 @@ impl<Message> Binding<Message> {
         if let Some(text) = text {
           let c = text.chars().find(|c| !c.is_control())?;
 
-          Some(Self::Insert(c))
-        } else if let keyboard::Key::Named(named_key) = key.as_ref() {
-          let motion = motion(named_key)?;
+          if let Some(e) = engine {
+            let res = e.handle_key::<Message>(c);
+            res
+          } else {
+            Some(Self::Insert(c))
+          }
+        } else {
+          let motion = motion(key)?;
 
           let motion = if modifiers.macos_command() {
             match motion {
@@ -1174,8 +1357,6 @@ impl<Message> Binding<Message> {
           } else {
             Self::Move(motion)
           })
-        } else {
-          None
         }
       }
     }
@@ -1208,6 +1389,7 @@ impl<Message> Update<Message> {
     padding: Padding,
     cursor: mouse::Cursor,
     key_binding: Option<&dyn Fn(KeyPress) -> Option<Binding<Message>>>,
+    engine: &Option<EngineWrapper>,
   ) -> Option<Self> {
     let binding = |binding| Some(Update::Binding(binding));
 
@@ -1302,7 +1484,7 @@ impl<Message> Update<Message> {
         if let Some(key_binding) = key_binding {
           key_binding(key_press)
         } else {
-          Binding::from_key_press(key_press)
+          Binding::from_key_press(engine, key_press)
         }
         .map(Self::Binding)
       }
@@ -1311,16 +1493,20 @@ impl<Message> Update<Message> {
   }
 }
 
-fn motion(key: key::Named) -> Option<Motion> {
+fn motion(key: key::Key) -> Option<Motion> {
   match key {
-    key::Named::ArrowLeft => Some(Motion::Left),
-    key::Named::ArrowRight => Some(Motion::Right),
-    key::Named::ArrowUp => Some(Motion::Up),
-    key::Named::ArrowDown => Some(Motion::Down),
-    key::Named::Home => Some(Motion::Home),
-    key::Named::End => Some(Motion::End),
-    key::Named::PageUp => Some(Motion::PageUp),
-    key::Named::PageDown => Some(Motion::PageDown),
+    key::Key::Named(named) => match named {
+      key::Named::ArrowLeft => Some(Motion::Left),
+      key::Named::ArrowRight => Some(Motion::Right),
+      key::Named::ArrowUp => Some(Motion::Up),
+      key::Named::ArrowDown => Some(Motion::Down),
+      key::Named::Home => Some(Motion::Home),
+      key::Named::End => Some(Motion::End),
+      key::Named::PageUp => Some(Motion::PageUp),
+      key::Named::PageDown => Some(Motion::PageDown),
+      _ => None,
+    },
+
     _ => None,
   }
 }

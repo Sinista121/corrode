@@ -8,7 +8,7 @@ ansi-parser = "0.9.1"
 async-recursion = "1.1.1"
 conpty = "0.7.0"
 futures-channel = "0.3.31"
-iced = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev", features = [
+iced = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev", default-features = false, features = [
     "svg",
     "advanced",
     "web-colors",
@@ -17,10 +17,11 @@ iced = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev", featur
     "tokio",
     "image",
 ] }
+iced_runtime = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev" }
+iced_core = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev", default-features = false }
 windows-sys = { version = "0.52", features = ["Win32_Graphics_Dwm"] }
-iced_core = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev" }
 frozen_term = { git = "https://github.com/Rahn-IT/frostbyte_terminal", branch = "master", package = "frozen_term", features = [
-    "local-terminal"
+    "local-terminal",
 ] }
 regex = "1.11.1"
 rfd = "0.15.4"
@@ -37,9 +38,10 @@ thiserror = "2.0.16"
 cansi = "2.2.1"
 image = "0.25.6"
 notify = "8.2.0"
+wasmtime = "36.0.2"
 
 [profile.dev]
 opt-level = 1
 
 [profile.dev.package."*"]
-opt-level = 3
+opt-level = 2

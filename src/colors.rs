@@ -64,11 +64,11 @@ impl Colors {
             Colors::Secondary => Color::from_rgba(0.26, 0.27, 0.3, 1.0),
             Colors::Dark => Color::from_rgba(0.11, 0.12, 0.15, 1.0),
             Colors::Surface => Color::from_rgba(0.13, 0.14, 0.17, 1.0),
-            Colors::Scroller => Color::from_rgba(0.26, 0.27, 0.3, 0.3),
+            Colors::Scroller => Color::from_rgba(0.26, 0.27, 0.3, 0.4),
             Colors::Border => Color::from_rgba(0.21, 0.22, 0.25, 1.0),
             Colors::Background => Color::from_rgba(0.12, 0.13, 0.16, 1.0),
             Colors::Highlight => Color::from_rgba(1.0, 1.0, 1.0, 0.1),
-            Colors::IndentHighlight => Color::from_rgba(1.0, 1.0, 1.0, 0.3),
+            Colors::IndentHighlight => Color::from_rgba(1.0, 1.0, 1.0, 0.2),
             _ => unreachable!(),
           },
           Theme::Dracula => match role {

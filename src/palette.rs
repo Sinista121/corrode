@@ -3,7 +3,7 @@ use crate::colors::Colors;
 
 pub fn get_palette() -> Palette {
   Palette {
-    background: Color::from_rgba(0.15, 0.15, 0.15, 0.0),
+    background: Color::from_rgba(0.15, 0.15, 0.15, 0.2),
     text: Colors::get_color(Colors::White),
     primary: Colors::Highlight.get_color(),
     danger: Colors::get_color(Colors::Red),

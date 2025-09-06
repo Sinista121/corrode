@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::mem;
 use std::path::PathBuf;
 use tokio::fs;
+use wasmtime::{Caller, Engine, Instance, Linker, Module};
 use windows_sys::Win32::Graphics::Dwm::{
   DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
@@ -20,6 +21,7 @@ use windows_sys::Win32::Graphics::Dwm::{
 use crate::app::update::update;
 use crate::app::view::view;
 use crate::colors::Theme as EditorTheme;
+use crate::engines::wrapper::EngineWrapper;
 use crate::extenders::TextEditor;
 use crate::message::Message;
 use crate::terminal::Terminal;
@@ -32,6 +34,17 @@ mod lsp;
 mod message;
 mod palette;
 mod terminal;
+mod engines {
+  pub mod vim_engine;
+  pub mod wrapper;
+  // pub mod helix_engine;
+  // pub mod kakoune_engine;
+}
+
+mod app {
+  pub mod update;
+  pub mod view;
+}
 
 mod langs {
   pub mod rust;
@@ -40,6 +53,8 @@ mod langs {
 
 //iced_core re-export
 pub use iced_core as core;
+//iced_runtime re-export
+pub use iced_runtime as runtime;
 
 #[macro_use]
 mod helper;
@@ -47,12 +62,8 @@ use colors::Colors;
 
 mod extenders;
 mod components {
+  pub mod scrollable;
   pub mod text_editor;
-}
-
-mod app {
-  pub mod update;
-  pub mod view;
 }
 
 #[derive(Debug, Clone)]
@@ -99,17 +110,20 @@ struct Editor {
   window_interaction: Interaction,
   window_resize_direction: Option<Direction>,
   settings: Settings,
+  directory_hovered: bool,
 }
 
 #[derive(Debug, Clone)]
 enum TreeChild {
   Dir {
     is_open: bool,
+    is_hovered: bool,
     path: PathBuf,
     children: Vec<String>,
   },
   File {
     is_open: bool,
+    is_hovered: bool,
     path: PathBuf,
     content: String,
   },
@@ -136,6 +150,7 @@ const LINE_HEIGHT: LineHeight = LineHeight::Absolute(iced::Pixels(LINE_HEIGHT_PX
 const EDITOR_CONTEXT_MENU_WIDTH: f32 = 200.0;
 const EDITOR_CONTEXT_MENU_HEIGHT: f32 = 150.0;
 const EDITOR_INDENT_SIZE: f32 = 2.0;
+const EDITOR_ROW_HEIGHT: f32 = 35.0;
 
 #[derive(Clone, Debug)]
 struct CreationData {
@@ -149,19 +164,41 @@ struct CreationState {
   data: Option<CreationData>,
 }
 
+#[derive(Clone)]
+pub struct TabFile {
+  path: String,
+  is_open: bool,
+}
+
+#[derive(Debug, Copy, Clone)]
+pub enum EditorEngine {
+  Vim,
+  Helix,
+  Kakoune,
+}
+
 struct EditorState {
   focused: i32,
   col: i32,
   open_file: String,
   context_menu: Option<Point>,
   scroll_offset: Option<AbsoluteOffset>,
+  scrollable_offset: f32,
   manual_scroll: bool,
   manual_scroll_number: bool,
   indent_lines: IndentLines,
   bounds: iced::Rectangle<f32>,
+  editor_bounds: Size,
   creation_state: CreationState,
   open_file_extension: String,
   file_open: bool,
+  tabs: Vec<TabFile>,
+  drag_item: Option<String>,
+  drag_pos: Point,
+  dragging: bool,
+  editor_drop_active: bool,
+  dropped: bool,
+  engine: Option<EngineWrapper>,
 }
 
 impl EditorState {
@@ -174,10 +211,19 @@ impl EditorState {
       scroll_offset: None,
       indent_lines: IndentLines::new(),
       bounds: iced::Rectangle::default(),
+      editor_bounds: Size::new(0.0, 0.0),
       open_file_extension: String::new(),
       manual_scroll: false,
       manual_scroll_number: false,
       file_open: false,
+      tabs: vec![],
+      drag_item: None,
+      dragging: false,
+      dropped: false,
+      drag_pos: Point { x: 0.0, y: 0.0 },
+      editor_drop_active: false,
+      engine: Some(EngineWrapper::new(EditorEngine::Vim)),
+      scrollable_offset: 0.0,
       creation_state: CreationState {
         folder: String::new(),
         data: None,
@@ -219,6 +265,12 @@ impl IndentLines {
     }
   }
 
+  fn reset_lines(&mut self, lines: Vec<String>) {
+    self.lines = lines;
+    self.focused_bracket = None;
+    self.focused_line = None;
+  }
+
   fn redraw(&mut self) {
     self.cache.clear();
   }
@@ -249,17 +301,6 @@ impl<Message> canvas::Program<Message> for IndentLines {
     _: iced_core::mouse::Cursor,
   ) -> Vec<canvas::Geometry> {
     let geometry = self.cache.draw(renderer, bounds.size(), |frame| {
-      let indent_width = 1.0;
-      let stroke = canvas::Stroke {
-        width: indent_width,
-        style: canvas::stroke::Style::Solid(Colors::get_color(Colors::Secondary)),
-        line_cap: canvas::LineCap::Butt,
-        line_join: canvas::LineJoin::Miter,
-        line_dash: canvas::LineDash::default(),
-      };
-
-      let mut last_indent_level = 0;
-
       if let Some(focused_line) = self.focused_line {
         frame.fill_rectangle(
           Point {
@@ -276,59 +317,10 @@ impl<Message> canvas::Program<Message> for IndentLines {
           },
         );
       }
-
-      for (i, line) in self.lines.iter().enumerate() {
-        let indent_size = EDITOR_INDENT_SIZE as usize;
-        let line_height = LINE_HEIGHT_PX;
-
-        let mut indent_level = get_indent(line);
-        if line.len() == 0 {
-          indent_level = last_indent_level;
-        }
-
-        for level in 0..indent_level {
-          let mut x = ((level as f32) * (EDITOR_FONT_SIZE * 0.64) * indent_size as f32).round();
-          if x == 0.0 {
-            x += indent_width;
-          }
-
-          let y1 = i as f32 * line_height;
-          let y2 = y1 + line_height;
-
-          let path = canvas::Path::line(Point::new(x, y1), Point::new(x, y2));
-
-          if let Some(bracket) = self.focused_bracket {
-            let line = &self.lines[bracket.0.0];
-            let indent = get_indent(line);
-
-            if i > bracket.0.0 && i < bracket.1.0 && level == indent {
-              frame.stroke(
-                &path,
-                stroke.with_color(Colors::get_color(Colors::IndentHighlight)),
-              )
-            } else {
-              frame.stroke(&path, stroke);
-            }
-          } else {
-            frame.stroke(&path, stroke);
-          }
-        }
-
-        last_indent_level = indent_level;
-      }
     });
 
     vec![geometry]
   }
-}
-
-fn vec_to_string(row: &Vec<(String, Color)>) -> String {
-  let mut line = String::new();
-  for span in row {
-    line.push_str(&span.0);
-  }
-
-  line
 }
 
 #[async_recursion]
@@ -353,6 +345,7 @@ async fn read_d(tree: &mut HashMap<String, TreeChild>, path: &PathBuf) -> Vec<St
                 path: entry_path,
                 children: dir_children,
                 is_open: false,
+                is_hovered: false,
               },
             );
           }
@@ -364,6 +357,7 @@ async fn read_d(tree: &mut HashMap<String, TreeChild>, path: &PathBuf) -> Vec<St
             path: entry_path.clone(),
             content: fs::read_to_string(entry_path).await.unwrap_or_default(),
             is_open: false,
+            is_hovered: false,
           },
         );
       }
@@ -377,6 +371,86 @@ async fn get_directory_tree(folder_path: &PathBuf) -> HashMap<String, TreeChild>
   let mut tree = HashMap::new();
   read_d(&mut tree, folder_path).await;
   tree
+}
+
+async fn load_extensions() {
+  let engine = Engine::default();
+  let mut linker = Linker::new(&engine);
+
+  // host_register_theme
+  linker
+    .func_wrap(
+      "env",
+      "host_register_theme",
+      |mut caller: Caller<'_, ()>, ptr: i32, len: i32| {
+        let mem = caller.get_export("memory").unwrap().into_memory().unwrap();
+        let mut buf = vec![0u8; len as usize];
+        mem.read(&caller, ptr as usize, &mut buf).unwrap();
+        println!("🎨 Registered theme: {}", String::from_utf8_lossy(&buf));
+      },
+    )
+    .unwrap();
+
+  // host_apply_theme
+  linker
+    .func_wrap(
+      "env",
+      "host_apply_theme",
+      |mut caller: Caller<'_, ()>, ptr: i32| {
+        let mem = caller.get_export("memory").unwrap().into_memory().unwrap();
+        let mut raw = [0u8; 9 * 16]; // 9 colors × RGBA f32 (16 bytes)
+        mem.read(&caller, ptr as usize, &mut raw).unwrap();
+
+        println!("Theme applied with colors:");
+        for i in 0..9 {
+          let offset = i * 16;
+          let rgba_bytes: [u8; 16] = raw[offset..offset + 16].try_into().unwrap();
+
+          let r = f32::from_le_bytes(rgba_bytes[0..4].try_into().unwrap());
+          let g = f32::from_le_bytes(rgba_bytes[4..8].try_into().unwrap());
+          let b = f32::from_le_bytes(rgba_bytes[8..12].try_into().unwrap());
+          let a = f32::from_le_bytes(rgba_bytes[12..16].try_into().unwrap());
+
+          let name = match i {
+            0 => "Primary",
+            1 => "Secondary",
+            2 => "Dark",
+            3 => "Surface",
+            4 => "Scroller",
+            5 => "Border",
+            6 => "Background",
+            7 => "Highlight",
+            8 => "Indent",
+            _ => "Unknown",
+          };
+
+          println!(
+            "  {:<10} = rgba({:.2}, {:.2}, {:.2}, {:.2})",
+            name, r, g, b, a
+          );
+        }
+      },
+    )
+    .unwrap();
+
+  let mut paths = fs::read_dir("extensions").await.unwrap();
+  while let Some(entry) = paths.next_entry().await.expect("Next Extension fail.") {
+    let path = entry.path();
+    if path.extension().and_then(|s| s.to_str()) == Some("wasm") {
+      println!("📦 Loading extension: {}", path.display());
+
+      let module = Module::from_file(&engine, &path).unwrap();
+      let mut store = wasmtime::Store::new(&engine, ());
+
+      let instance: Instance = linker.instantiate(&mut store, &module).unwrap();
+
+      if let Ok(on_load) = instance.get_typed_func::<(), ()>(&mut store, "on_load") {
+        on_load.call(&mut store, ()).unwrap();
+      } else {
+        println!("⚠️  Extension {} has no `on_load`", path.display());
+      }
+    }
+  }
 }
 
 impl Editor {
@@ -399,6 +473,7 @@ impl Editor {
       padding: iced::Padding::from(10),
       foreground_color: Colors::get_color(Colors::White),
       font: CODE_FONT,
+      cursor_shape: frozen_term::CursorShape::Block,
       ..Default::default()
     });
 
@@ -417,6 +492,7 @@ impl Editor {
         window_resize_direction: None,
         window_resizing: false,
         window_size: Size::INFINITE,
+        directory_hovered: false,
         window_interaction: Interaction::Pointer,
         settings: Settings {
           is_open: false,
@@ -429,6 +505,13 @@ impl Editor {
         },
       },
       Task::batch(vec![
+        Task::perform(
+          async {
+            println!("[Extensions]: Initializing..");
+            load_extensions().await;
+          },
+          |_| Message::None(),
+        ),
         task.map(Message::Terminal),
         iced::window::get_latest().and_then(|id| {
           iced::window::run_with_handle::<Message>(id, move |handle| match handle.as_ref() {
