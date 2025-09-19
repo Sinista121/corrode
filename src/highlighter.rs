@@ -16,61 +16,50 @@ use tree_sitter_rust::{HIGHLIGHTS_QUERY as RUST_HQ, LANGUAGE as RUST_LANG};
 
 use crate::colors::Colors;
 
-const HIGHLIGHT_NAMES: [&str; 25] = [
-  "keyword",
-  "function",
-  "string",
-  "comment",
-  "number", //5
-  "type",
-  "operator",
-  "variable",
-  "module",
-  "constant", //10
-  "property",
-  "attribute",
-  "class",
-  "constructor",
-  "enum", //15
-  "interface",
-  "method",
-  "parameter",
-  "field",
-  "namespace", //20
-  "identifier",
-  "variable.parameter",
-  "punctuation.bracket",
-  "type.builtin",
-  "function.call",
+const HIGHLIGHT_RULES: [(&str, Colors); 29] = [
+  ("keyword", Colors::Purple),
+  ("function", Colors::Blue),
+  ("string", Colors::Green),
+  ("comment", Colors::Gray),
+  ("number", Colors::Orange),
+  ("type", Colors::Yellow),
+  ("operator", Colors::Cyan),
+  ("variable", Colors::Red),
+  ("module", Colors::Blue),
+  ("constant", Colors::Yellow),
+  ("property", Colors::Red),
+  ("attribute", Colors::Green),
+  ("class", Colors::Red),
+  ("constructor", Colors::Yellow),
+  ("enum", Colors::Purple),
+  ("interface", Colors::Blue),
+  ("method", Colors::Orange),
+  ("parameter", Colors::Yellow),
+  ("field", Colors::Red),
+  ("namespace", Colors::Purple),
+  ("identifier", Colors::Yellow),
+  ("variable.parameter", Colors::Red),
+  ("punctuation.bracket", Colors::Orange),
+  ("type.builtin", Colors::Yellow),
+  ("function.call", Colors::Purple),
+  ("variable.builtin", Colors::Yellow),
+  ("variable.other.readwrite", Colors::Red),
+  ("mutable", Colors::Orange),
+  ("escape", Colors::Cyan),
 ];
 
-const HIGHLIGHT_COLORS: [Colors; 25] = [
-  Colors::Purple,
-  Colors::Blue,
-  Colors::Green,
-  Colors::Gray,
-  Colors::Orange,
-  Colors::Yellow,
-  Colors::Cyan,
-  Colors::Red,
-  Colors::Blue,
-  Colors::Yellow,
-  Colors::Blue,
-  Colors::Green,
-  Colors::Red,
-  Colors::Yellow,
-  Colors::Cyan,
-  Colors::Blue,
-  Colors::Orange,
-  Colors::Yellow,
-  Colors::Red,
-  Colors::Purple,
-  Colors::Red,
-  Colors::Red,
-  Colors::Orange,
-  Colors::Yellow,
-  Colors::Purple,
-];
+fn highlight_names() -> Vec<&'static str> {
+  HIGHLIGHT_RULES.iter().map(|(name, _)| *name).collect()
+}
+
+fn highlight_color(code: Highlight) -> Color {
+  let idx = code.0;
+  if idx < HIGHLIGHT_RULES.len() {
+    Colors::get_color(HIGHLIGHT_RULES[idx].1)
+  } else {
+    Colors::get_color(Colors::White)
+  }
+}
 
 #[derive(Debug)]
 pub struct BracketData {
@@ -91,24 +80,20 @@ struct LanguageData {
 
 impl Highlighter {
   pub fn new() -> Self {
-    println!("[HIGHLIGHTER]: INITIALIZED");
+    let mut config = HighlightConfiguration::new(RUST_LANG.into(), "rs", RUST_HQ, "", "").unwrap();
+    config.configure(&highlight_names());
+
+    println!("HIGHLIGHTS: \n{}", RUST_HQ);
 
     Self {
       configs: HashMap::new(),
       highlighter: RefCell::new(TSHighlighter::new()),
       brackets: vec![],
-      current_config: Rc::new(
-        HighlightConfiguration::new(JS_LANG.into(), "js", JS_HQ, "", "").unwrap(),
-      ),
+      current_config: Rc::new(config),
     }
   }
 
   pub fn set_extension(&mut self, extension: &str) {
-    println!(
-      "[HIGHLIGHTER]: Extension Set -> .{}",
-      extension.to_lowercase()
-    );
-
     let current_ld = self.get_config(extension);
     self.current_config = current_ld.config.clone();
   }
@@ -116,11 +101,11 @@ impl Highlighter {
   fn get_config(&mut self, extension: &str) -> &mut LanguageData {
     if !self.configs.contains_key(extension) {
       let (language, highlights) = match extension {
-        "rs" => (RUST_LANG, RUST_HQ),
-        "js" => (JS_LANG, JS_HQ),
+        "rs" | "rust" => (RUST_LANG, RUST_HQ),
+        "js" | "javascript" => (JS_LANG, JS_HQ),
         "jsx" => (JS_LANG, JSX_HQ),
-        "py" => (PY_LANG, PY_HQ),
-        "ts" => (JS_LANG, JS_HQ),
+        "py" | "python" => (PY_LANG, PY_HQ),
+        "ts" | "typescript" => (JS_LANG, JS_HQ),
         "tsx" => (JS_LANG, JS_HQ),
         _ => (JS_LANG, JS_HQ),
       };
@@ -128,7 +113,7 @@ impl Highlighter {
       let mut config =
         HighlightConfiguration::new(language.into(), extension, highlights, "", "").unwrap();
 
-      config.configure(&HIGHLIGHT_NAMES);
+      config.configure(&highlight_names());
 
       self.configs.insert(
         extension.to_string(),
@@ -152,7 +137,7 @@ impl Highlighter {
     let mut highlight_row = vec![];
 
     let highlights = m_highlight
-      .highlight(&config, code_line.as_bytes(), None, |_| None)
+      .highlight(config, code_line.as_bytes(), None, |_| None)
       .unwrap();
 
     let start_bracks = ["[", "{", "("];
@@ -167,42 +152,33 @@ impl Highlighter {
           let text = code_line.get(start..end).unwrap_or("").to_owned();
 
           if start_bracks.contains(&text.as_str()) {
-            // println!("BRACKET POS: {}, {}, {}", text, current_line, end);
-
             self.brackets.push(BracketData {
               start: (current_line, end),
               end: None,
             });
           } else if end_bracks.contains(&text.as_str()) {
-            // println!("END BRACKET POS: {}, {}, {}", text, current_line, end);
-
             let mut filtered: Vec<&mut BracketData> = vec![];
-
             for data in self.brackets.iter_mut() {
-              if let None = data.end {
+              if data.end.is_none() {
                 filtered.push(data);
               }
             }
-
-            let last = filtered.last_mut();
-            if let Some(pair) = last {
+            if let Some(pair) = filtered.last_mut() {
               pair.end = Some((current_line, end));
             }
           }
 
-          highlight_row.push((text, Highlighter::colorize(current), (start, end)));
+          let color = if let Some(code) = current {
+            highlight_color(code)
+          } else {
+            Colors::get_color(Colors::White)
+          };
+
+          highlight_row.push((text, color, (start, end)));
         }
       }
     }
 
     highlight_row
-  }
-
-  fn colorize<'a>(group: Option<Highlight>) -> Color {
-    if let Some(code) = group {
-      Colors::get_color(HIGHLIGHT_COLORS[code.0])
-    } else {
-      Colors::get_color(Colors::White)
-    }
   }
 }

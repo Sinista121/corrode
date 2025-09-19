@@ -29,6 +29,7 @@ pub enum Colors {
   Orange,
   Gray,
   Cyan,
+  Teal,
 
   // Theme Colors
   Primary,
@@ -55,6 +56,7 @@ impl Colors {
       Colors::Orange => Color::from_rgba(0.9, 0.65, 0.43, 1.0),
       Colors::Gray => Color::from_rgba(0.5, 0.5, 0.5, 1.0),
       Colors::Cyan => Color::from_rgba(0.34, 0.71, 0.76, 1.0),
+      Colors::Teal => Color::from_rgba(0.337, 0.714, 0.761, 1.0),
 
       role => {
         let theme = *CURRENT_THEME.read().unwrap();

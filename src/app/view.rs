@@ -11,12 +11,13 @@ use std::path::PathBuf;
 use std::{collections::HashMap, path::Path};
 
 use crate::{
-  CODE_FONT, CreationState, EDITOR_CONTEXT_MENU_WIDTH, EDITOR_FONT_SIZE, EDITOR_ROW_HEIGHT, Editor,
-  LINE_HEIGHT, Panes, SettingsCategory, TreeChild, border, button_style,
+  CODE_FONT, CreationState, CustomMarkdownViewer, EDITOR_CONTEXT_MENU_WIDTH, EDITOR_FONT_SIZE,
+  EDITOR_ROW_HEIGHT, Editor, LINE_HEIGHT, Panes, SettingsCategory, TreeChild, border, button_style,
   colors::Colors,
-  components::{scrollable::scrollable, text_editor::text_editor},
+  components::{pick_list::pick_list, scrollable::scrollable, text_editor::text_editor},
   container_style,
-  extenders::{self, TextEditor},
+  engines::wrapper::{EditorMode, EngineWrapper},
+  extenders::{self},
   helper::{self, background_color, border_radius, get_language_svg, line},
   message::Message,
   padding,
@@ -257,6 +258,8 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
             let ext = name.split(".").last().unwrap().to_string();
             let child_path = path.to_str().unwrap().to_string();
 
+            let diagnostics = editor.editor_state.diagnostics.get(&child_path);
+
             let mut child_col = widget::column![
               widget::mouse_area(widget::container(
                 widget::button(
@@ -273,12 +276,35 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                       },
                       20.0
                     ),
-                    widget::text!("{}", name)
+                    if let Some(_) = diagnostics {
+                      widget::text!("{}", name).style(|_| widget::text::Style {
+                        color: Some(Colors::Orange.get_color()),
+                      })
+                    } else {
+                      widget::text!("{}", name)
+                    },
+                    widget::horizontal_space(),
+                    if let Some(diag) = diagnostics
+                      && t != "folder"
+                    {
+                      widget::row![
+                        widget::text!("{}", diag.len())
+                          .size(16.0)
+                          .style(|_| widget::text::Style {
+                            color: Some(Colors::Orange.get_color())
+                          }),
+                        helper::svg("alert-yellow.svg", 18.0),
+                      ]
+                      .spacing(4)
+                      .align_y(Vertical::Center)
+                    } else {
+                      widget::row![]
+                    }
                   ]
                   .spacing(10)
                   .align_y(Vertical::Center)
                 )
-                .padding(padding!(top = 5.0, bottom = 5.0, left = 10.0, right = 50.0))
+                .padding(padding!(top = 5.0, bottom = 5.0, left = 10.0, right = 20.0))
                 .width(Length::Fill)
                 .style(move |_: &Theme, status| match status {
                   widget::button::Status::Hovered => {
@@ -317,7 +343,6 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                       tree,
                       editor
                     ))
-                    .padding(padding!(left = 10.0))
                   ]
                   .height(Length::Shrink),
                 )
@@ -449,6 +474,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                 content,
                 is_open,
                 is_hovered,
+                ..
               } => {
                 let mut file_name = "";
                 if let Some(fname) = path.to_str() {
@@ -828,7 +854,6 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                       )
                       .id("number-column")
                       .width(Length::Shrink)
-                      // .on_scroll(|f| { Message::ScrollContent(f.absolute_offset()) })
                       .style(|_, _| extenders::Scrollable::Style {
                         container: container_style!(
                           background = background_color(Colors::Default.get_color())
@@ -866,8 +891,14 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                               let maxy_len = editor.editor_state.editor_bounds.width;
 
                               let mut is_modal = false;
-                              if let Some(_) = editor.editor_state.engine {
+                              let mut is_normal_mode = false;
+                              if let Some(e) = editor.editor_state.engine {
                                 is_modal = true;
+                                if let EngineWrapper::Vim(v) = e {
+                                  if v.mode != EditorMode::Insert {
+                                    is_normal_mode = true;
+                                  }
+                                }
                               }
 
                               text_editor(&editor.content, &editor.editor_state.engine, is_modal)
@@ -889,12 +920,12 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                                     placeholder: Color::from_rgba(1.0, 1.0, 1.0, 0.8),
                                     value: Colors::White.get_color(),
                                     selection: Color::from_rgba(1.0, 1.0, 1.0, 0.1),
-                                    cursor: if is_modal {
+                                    cursor: if is_normal_mode {
                                       Color::from_rgba(0.95, 0.95, 0.95, 0.85)
                                     } else {
-                                      Colors::White.get_color()
+                                      Color::from_rgba(0.8, 0.8, 0.8, 1.0)
                                     },
-                                    cursor_width: if is_modal { 10.0 } else { 2.0 },
+                                    cursor_width: if is_normal_mode { 10.0 } else { 2.0 },
                                   },
                                 })
                                 .highlight_with::<extenders::Highlighter::CustomHighlighter>(
@@ -915,7 +946,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                                   Message::EditContent(cloned_action)
                                 })
                             },
-                            widget::canvas(&editor.editor_state.indent_lines)
+                            widget::canvas(&editor.editor_state.canvas)
                               .width(Length::Fill)
                               .height(Length::Fill),
                           ])
@@ -950,7 +981,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                           container: container_style!(
                             background = background_color(Colors::Primary.get_color())
                           ),
-                          gap: None,
+                          gap: background_color(Colors::Default.get_color()),
                           horizontal_rail: extenders::Scrollable::Rail {
                             background: Some(iced::Background::Color(Colors::get_color(
                               Colors::Default,
@@ -973,6 +1004,171 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                           },
                         }
                       }),
+                      {
+                        let completion_pos = editor.editor_state.completion_point;
+
+                        if let Some(completion_data) = &editor.editor_state.completion_data
+                          && completion_data.len() > 0
+                        {
+                          let completion_vec = completion_data.clone();
+                          widget::container(widget::row![
+                            widget::horizontal_space().width(completion_pos.x),
+                            widget::column![
+                              widget::vertical_space().height(completion_pos.y),
+                              widget::container(
+                                pick_list(
+                                  completion_vec,
+                                  editor.editor_state.completion_selection.clone(),
+                                  |f| Message::None()
+                                )
+                                .style(|_, _| {
+                                  extenders::PickList::Style {
+                                    text_color: Color::WHITE,
+                                    background: background_color(Colors::Dark.get_color()).unwrap(),
+                                    border: border!(),
+                                    handle_color: Colors::Dark.get_color(),
+                                    placeholder_color: Colors::Gray.get_color(),
+                                  }
+                                })
+                                .menu_style(|_| extenders::Menu::Style {
+                                  text_color: Color::WHITE,
+                                  background: background_color(Colors::Dark.get_color()).unwrap(),
+                                  border: border!(
+                                    radius = border_radius(5.0),
+                                    color = Colors::Border.get_color(),
+                                    width = 2.0
+                                  ),
+                                  selected_background: background_color(Colors::Dark.get_color())
+                                    .unwrap(),
+                                  selected_text_color: Colors::Gray.get_color(),
+                                })
+                                .handle(extenders::PickList::Handle::None)
+                              )
+                              .style(|_| container_style!(
+                                border = border!(radius = border_radius(5.0))
+                              ))
+                              .width(Length::Shrink)
+                              .height(Length::Shrink)
+                            ]
+                          ])
+                        } else {
+                          widget::container(widget::column![]).width(0).height(0)
+                        }
+                      },
+                      {
+                        let hover_pos = editor.editor_state.hover_markdown_point;
+                        let size_x = 700;
+                        let size_y = 300;
+
+                        if let Some(hover_data) = &editor.editor_state.hover_data
+                          && editor.editor_state.hover_markdown_hovered
+                        {
+                          widget::container(widget::row![
+                            widget::horizontal_space().width(hover_pos.x),
+                            widget::column![
+                              widget::vertical_space().height(hover_pos.y),
+                              widget::mouse_area(
+                                widget::container(
+                                  widget::scrollable(
+                                    widget::container(
+                                      widget::markdown::view_with(
+                                        &hover_data.markdown_data,
+                                        widget::markdown::Settings::with_text_size(
+                                          iced::Pixels(EDITOR_FONT_SIZE),
+                                          widget::markdown::Style {
+                                            inline_code_highlight:
+                                              iced::advanced::text::Highlight {
+                                                background: background_color(
+                                                  Colors::Surface.get_color()
+                                                )
+                                                .unwrap(),
+                                                border: border!()
+                                              },
+                                            inline_code_padding: iced::Padding::new(3.0),
+                                            inline_code_color: Colors::White.get_color(),
+                                            link_color: Colors::Blue.get_color(),
+                                          }
+                                        ),
+                                        &CustomMarkdownViewer {
+                                          highlighter: &editor.editor_state.markdown_highlighter
+                                        }
+                                      )
+                                      .map(|msg| msg)
+                                    )
+                                    .id("hover-markdown-container")
+                                    .padding(padding!(bottom = 10.0))
+                                  )
+                                  .direction(Direction::Both {
+                                    vertical: widget::scrollable::Scrollbar::default()
+                                      .width(iced::Pixels(10.0))
+                                      .scroller_width(iced::Pixels(10.0)),
+                                    horizontal: widget::scrollable::Scrollbar::default()
+                                      .width(iced::Pixels(10.0))
+                                      .scroller_width(iced::Pixels(10.0)),
+                                  })
+                                  .style(|_, _| {
+                                    widget::scrollable::Style {
+                                      container: container_style!(),
+                                      gap: None,
+                                      horizontal_rail: widget::scrollable::Rail {
+                                        background: Some(iced::Background::Color(
+                                          Colors::Default.get_color(),
+                                        )),
+                                        border: border!(),
+                                        scroller: widget::scrollable::Scroller {
+                                          border: border!(),
+                                          color: Colors::Scroller.get_color(),
+                                        },
+                                      },
+                                      vertical_rail: widget::scrollable::Rail {
+                                        background: Some(iced::Background::Color(
+                                          Colors::Default.get_color(),
+                                        )),
+                                        border: border!(),
+                                        scroller: widget::scrollable::Scroller {
+                                          border: border!(),
+                                          color: Colors::Scroller.get_color(),
+                                        },
+                                      },
+                                    }
+                                  })
+                                  .width(Length::Shrink)
+                                  .height(Length::Shrink)
+                                )
+                                .id("hover-container")
+                                .max_width(size_x)
+                                .max_height(size_y)
+                                .padding(10)
+                                .style(|_| {
+                                  container_style!(
+                                    background = background_color(Colors::Surface.get_color()),
+                                    shadow = iced::Shadow {
+                                      color: Color::from_rgba(0.0, 0.0, 0.0, 0.5),
+                                      offset: iced::Vector::new(0.0, 3.0),
+                                      blur_radius: 10.0,
+                                    },
+                                    border = border!(
+                                      color = Colors::Secondary.get_color(),
+                                      width = 2.0,
+                                      radius = border_radius(10.0)
+                                    )
+                                  )
+                                })
+                              )
+                              .on_enter(Message::HoverTooltipEnter(true))
+                              .on_exit(Message::HoverTooltipEnter(false))
+                              .interaction(Interaction::Idle)
+                            ]
+                          ])
+                          .style(|_| {
+                            container_style!(
+                              background = background_color(Colors::Default.get_color())
+                            )
+                          })
+                        } else {
+                          widget::container(widget::column![]).width(0).height(0)
+                        }
+                      },
                       {
                         if let Some(context_pos) = editor.editor_state.context_menu {
                           widget::container(widget::row![

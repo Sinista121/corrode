@@ -21,8 +21,7 @@ use crate::core::{
 use crate::engines::wrapper::{EditorMode, EngineMessage, EngineWrapper};
 use crate::extenders::Click::{Click, Kind};
 use crate::extenders::Highlighter::CustomHighlighter;
-use crate::helper::border_radius;
-use crate::{EDITOR_FONT_SIZE, EDITOR_INDENT_SIZE, LINE_HEIGHT_PX, get_indent};
+use crate::{CODE_FONT, EDITOR_FONT_SIZE, EDITOR_INDENT_SIZE, LINE_HEIGHT_PX, get_indent};
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -31,8 +30,7 @@ use std::ops::DerefMut;
 use std::ops::Range;
 use std::sync::Arc;
 
-use iced::advanced::graphics::geometry::Frame;
-use iced::advanced::graphics::text::cosmic_text;
+use iced::advanced::graphics::text::Paragraph;
 use iced::border::Radius;
 use iced::widget::text_editor::{Action as TAction, Motion};
 
@@ -58,6 +56,8 @@ pub enum Action {
   RightClick(Point),
   /// Drag the mouse on the [`Editor`] to the given [`Point`].
   Drag(Point),
+  /// Move/Hover the mouse on the [`Editor`] to the given [`Point`].
+  Mouse(Point),
   // Gives the editor bounds.
   Bounds(Size),
   /// Update the text engine.
@@ -113,6 +113,7 @@ impl From<Action> for Option<TAction> {
       Action::RightClick(_) => None,
       Action::Bounds(_) => None,
       Action::UpdateEngine(_) => None,
+      Action::Mouse(_) => None,
     }
   }
 }
@@ -402,10 +403,6 @@ where
   }
 }
 
-/// The content of a [`TextEditor`].
-// pub struct Content<R = crate::Renderer>(pub RefCell<Internal<R>>)
-// where
-//   R: text::Renderer;
 use iced::advanced::graphics;
 
 pub struct Content<R = crate::Renderer>(pub RefCell<Internal<R>>)
@@ -554,6 +551,7 @@ pub struct State<Highlighter: text::Highlighter> {
   highlighter: RefCell<Highlighter>,
   highlighter_settings: Highlighter::Settings,
   highlighter_format_address: usize,
+  glyph_width: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -616,6 +614,11 @@ where
   }
 
   fn state(&self) -> widget::tree::State {
+    let editor = graphics::text::Editor::with_text("u");
+    let buff_line = editor.buffer().lines[0].clone();
+    let layout = buff_line.layout_opt().unwrap()[0].clone();
+    let cwidth = layout.glyphs[0].w;
+
     widget::tree::State::new(State {
       focus: None,
       preedit: None,
@@ -625,6 +628,7 @@ where
       highlighter: RefCell::new(Highlighter::new(&self.highlighter_settings)),
       highlighter_settings: self.highlighter_settings.clone(),
       highlighter_format_address: self.highlighter_format as usize,
+      glyph_width: cwidth,
     })
   }
 
@@ -766,6 +770,10 @@ where
       self.engine,
     ) {
       match update {
+        Update::Mouse(point) => {
+          shell.publish(on_edit(Action::Mouse(point)));
+        }
+
         Update::Click(click) => {
           let action = match click.kind() {
             Kind::Single => match click.button() {
@@ -849,7 +857,6 @@ where
               Binding::Cut => {
                 if let Some(selection) = content.selection() {
                   clipboard.write(clipboard::Kind::Standard, selection);
-
                   publish(Action::Edit(Edit::Delete));
                 }
               }
@@ -1025,12 +1032,8 @@ where
             indent_level = last_indent_level;
           }
 
-          // let editor = graphics::text::Editor::with_text(&contents);
-          // let buff_line = editor.buffer().lines[0].clone();
-          // let layout = buff_line.layout_opt().unwrap()[0].clone();
-          // let cwidth = layout.glyphs[0].w; // 0.64
-
-          let cwidth = 0.63;
+          let gwidth = state.glyph_width;
+          let cwidth = ((gwidth * 100.0).round() / 100.0) + 0.03; //0.56 - 0.60 approx.
 
           for level in 0..indent_level {
             let mut x = ((level as f32) * (EDITOR_FONT_SIZE * cwidth) * indent_size as f32).round();
@@ -1074,7 +1077,7 @@ where
     if let Some(focus) = state.focus.as_ref() {
       match internal.editor.cursor() {
         Cursor::Caret(position) if focus.is_cursor_visible() => {
-          let char_size = Size::new(
+          let cursor_size = Size::new(
             style.cursor_width,
             self
               .line_height
@@ -1082,8 +1085,7 @@ where
               .into(),
           );
 
-          let cursor = Rectangle::new(position + translation, char_size);
-
+          let cursor = Rectangle::new(position + translation, cursor_size);
           let cursor_position = internal.editor.cursor_position();
           let char = internal
             .editor
@@ -1092,34 +1094,47 @@ where
 
           if let Some(intersection) = text_bounds.intersection(viewport) {
             if let Some(clipped_cursor) = text_bounds.intersection(&cursor) {
-              renderer.with_layer(intersection, |r| {
-                r.fill_quad(
-                  renderer::Quad {
-                    bounds: clipped_cursor,
-                    ..renderer::Quad::default()
-                  },
-                  style.cursor,
-                );
+              if let Some(EngineWrapper::Vim(v)) = *self.engine {
+                renderer.with_layer(intersection, |r| {
+                  if v.mode != EditorMode::Insert {
+                    r.fill_quad(
+                      renderer::Quad {
+                        bounds: clipped_cursor,
+                        ..renderer::Quad::default()
+                      },
+                      style.cursor,
+                    );
 
-                if let Some(character) = char {
-                  r.fill_text(
-                    Text {
-                      content: character.to_string(),
-                      bounds: char_size,
-                      size: self.text_size.unwrap_or_else(|| r.default_size()),
-                      line_height: self.line_height,
-                      font,
-                      align_x: text::Alignment::Default,
-                      align_y: alignment::Vertical::Top,
-                      shaping: text::Shaping::Advanced,
-                      wrapping: self.wrapping,
-                    },
-                    position + translation + iced::Vector::new(0.0, 0.5),
-                    Color::BLACK,
-                    text_bounds,
-                  );
-                }
-              });
+                    if let Some(character) = char {
+                      r.fill_text(
+                        Text {
+                          content: character.to_string(),
+                          bounds: cursor_size,
+                          size: self.text_size.unwrap_or_else(|| r.default_size()),
+                          line_height: self.line_height,
+                          font,
+                          align_x: text::Alignment::Default,
+                          align_y: alignment::Vertical::Top,
+                          shaping: text::Shaping::Advanced,
+                          wrapping: self.wrapping,
+                        },
+                        position + translation + iced::Vector::new(0.0, 0.5),
+                        Color::BLACK,
+                        text_bounds,
+                      );
+                    }
+                  } else {
+                    r.fill_quad(
+                      renderer::Quad {
+                        bounds: clipped_cursor,
+                        snap: false,
+                        ..renderer::Quad::default()
+                      },
+                      style.cursor,
+                    );
+                  }
+                });
+              }
             }
           }
         }
@@ -1370,6 +1385,7 @@ enum Update<Message> {
   Scroll(f32),
   InputMethod(Ime),
   Binding(Binding<Message>),
+  Mouse(Point),
 }
 
 enum Ime {
@@ -1422,14 +1438,19 @@ impl<Message> Update<Message> {
         }
         mouse::Event::ButtonReleased(mouse::Button::Right) => Some(Update::Release),
         mouse::Event::ButtonReleased(mouse::Button::Left) => Some(Update::Release),
-        mouse::Event::CursorMoved { .. } => match state.drag_click {
+        mouse::Event::CursorMoved { position } => match state.drag_click {
           Some(Kind::Single) => {
             let cursor_position =
               cursor.position_in(bounds)? - Vector::new(padding.top, padding.left);
 
             Some(Update::Drag(cursor_position))
           }
-          _ => None,
+          _ => {
+            let cursor_position =
+              cursor.position_in(bounds)? - Vector::new(padding.top, padding.left);
+
+            Some(Update::Mouse(cursor_position))
+          }
         },
         mouse::Event::WheelScrolled { delta } if cursor.is_over(bounds) => {
           Some(Update::Scroll(match delta {

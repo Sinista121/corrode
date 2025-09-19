@@ -55,7 +55,11 @@ pub fn svg(path: &str, size: f32) -> widget::Svg<'_> {
 
   if path.ends_with("-nc.svg") {
     svg.style(|_, _| widget::svg::Style {
-      color: Some(Colors::get_color(Colors::White)),
+      color: Some(Colors::White.get_color()),
+    })
+  } else if path.ends_with("-yellow.svg") {
+    svg.style(|_, _| widget::svg::Style {
+      color: Some(Colors::Orange.get_color()),
     })
   } else {
     svg

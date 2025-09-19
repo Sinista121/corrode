@@ -1199,7 +1199,6 @@ struct State {
 }
 
 fn default_state(offset: f32) -> State {
-  println!("DEFAULT: {}", offset);
   State {
     scroll_area_touched_at: None,
     offset_y: Offset::Absolute(offset),
@@ -1311,8 +1310,6 @@ impl Viewport {
 impl State {
   /// Creates a new [`State`] with the scrollbar(s) at the beginning.
   pub fn new(offset: f32) -> Self {
-    println!("NEWY: {}", offset);
-
     default_state(offset)
   }
 
@@ -1477,7 +1474,7 @@ impl Scrollbars {
         None
       } else {
         // min height for easier grabbing with super tall content
-        let scroller_height = (scrollbar_bounds.height * ratio).max(2.0);
+        let scroller_height = 30.0;//(scrollbar_bounds.height * ratio).max(2.0);
         let scroller_offset = translation.y * ratio * scrollbar_bounds.height / bounds.height;
 
         let scroller_bounds = Rectangle {

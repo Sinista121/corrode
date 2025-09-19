@@ -1,12 +1,9 @@
-use std::{collections::HashMap, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf, time::Instant};
 
-use crate::{engines::wrapper::{EngineMessage, EngineWrapper}, extenders::TextEditor::Action, Folder, SettingsCategory, TreeChild};
+use crate::{extenders::TextEditor::Action, lsp::LspServer, Folder, SettingsCategory, TreeChild};
 use frozen_term::local_terminal;
 use iced::{
-  Event, Size,
-  mouse::Interaction,
-  widget::{pane_grid, scrollable::AbsoluteOffset},
-  window::{Direction, Id},
+  mouse::Interaction, widget::{pane_grid, scrollable::AbsoluteOffset}, window::{Direction, Id}, Event
 };
 
 #[derive(Clone, Debug)]
@@ -54,4 +51,10 @@ pub enum Message {
   SetDragPos(iced::Point),
   EditorEnter(bool),
   EditorDrop(),
+  SetLspServer(LspServer),
+  LspMessage(serde_json::Value),
+  LspHover(Instant, iced::Point),
+  MarkdownUrl(iced::widget::markdown::Url),
+  HoverMarkdownBounds(Option<iced::Rectangle>),
+  HoverTooltipEnter(bool)
 }

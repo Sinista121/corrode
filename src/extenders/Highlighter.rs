@@ -59,7 +59,7 @@ impl highlighter::Highlighter for CustomHighlighter {
   }
 
   fn change_line(&mut self, line: usize) {
-    println!("LINE CHANGES SIR {}", line);
+    // println!("LINE CHANGES SIR {}", line);
     if self.cache.len() > 0 {
       self.cache[line] = vec![];
     }
@@ -111,9 +111,6 @@ impl highlighter::Highlighter for CustomHighlighter {
   fn current_line(&self) -> usize {
     self.current_line
   }
-}
-
-impl CustomHighlighter {
 }
 
 /// The settings of a [`Highlighter`].

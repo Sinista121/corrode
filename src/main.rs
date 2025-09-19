@@ -1,18 +1,28 @@
+#![cfg_attr(
+  all(not(debug_assertions), target_os = "windows"),
+  windows_subsystem = "windows"
+)]
+
 use async_recursion::async_recursion;
-use iced::Size;
+use iced::advanced::graphics::geometry;
 use iced::mouse::Interaction;
 use iced::widget::scrollable::AbsoluteOffset;
 use iced::widget::text::LineHeight;
-use iced::widget::{canvas, pane_grid};
+use iced::widget::{self, canvas, markdown, pane_grid};
 use iced::window::{Direction, Id};
 use iced::{
   Color, Font, Point, Renderer, Subscription, Task, Theme,
   event::{self, Event},
 };
+use iced::{Element, Size};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::mem;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
 use tokio::fs;
+use tokio::sync::Mutex;
 use wasmtime::{Caller, Engine, Instance, Linker, Module};
 use windows_sys::Win32::Graphics::Dwm::{
   DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
@@ -20,11 +30,11 @@ use windows_sys::Win32::Graphics::Dwm::{
 
 use crate::app::update::update;
 use crate::app::view::view;
-use crate::colors::Theme as EditorTheme;
 use crate::engines::wrapper::EngineWrapper;
 use crate::extenders::TextEditor;
+use crate::highlighter::Highlighter;
+use crate::lsp::LspServer;
 use crate::message::Message;
-use crate::terminal::Terminal;
 
 // mod editor;
 mod colors;
@@ -33,7 +43,6 @@ mod highlighter;
 mod lsp;
 mod message;
 mod palette;
-mod terminal;
 mod engines {
   pub mod vim_engine;
   pub mod wrapper;
@@ -48,7 +57,7 @@ mod app {
 
 mod langs {
   pub mod rust;
-  pub mod typescript;
+  // pub mod typescript;
 }
 
 //iced_core re-export
@@ -62,12 +71,13 @@ use colors::Colors;
 
 mod extenders;
 mod components {
+  pub mod pick_list;
   pub mod scrollable;
   pub mod text_editor;
 }
 
 #[derive(Debug, Clone)]
-struct Folder {
+pub struct Folder {
   name: String,
   path: String,
   tree: HashMap<String, TreeChild>,
@@ -100,7 +110,6 @@ struct Editor {
   content: extenders::TextEditor::Content,
   pane_state: pane_grid::State<Panes>,
   panes: Vec<pane_grid::Pane>,
-  terminal: Terminal,
   maximized: bool,
   local_term: LocalTerminal,
   focused_bracket: Option<((usize, usize), (usize, usize))>,
@@ -111,10 +120,11 @@ struct Editor {
   window_resize_direction: Option<Direction>,
   settings: Settings,
   directory_hovered: bool,
+  lsp_server: Option<Arc<Mutex<LspServer>>>,
 }
 
 #[derive(Debug, Clone)]
-enum TreeChild {
+pub enum TreeChild {
   Dir {
     is_open: bool,
     is_hovered: bool,
@@ -126,6 +136,8 @@ enum TreeChild {
     is_hovered: bool,
     path: PathBuf,
     content: String,
+    version: u32,
+    unsaved: bool,
   },
   New,
 }
@@ -177,6 +189,15 @@ pub enum EditorEngine {
   Kakoune,
 }
 
+#[derive(Debug)]
+pub struct HoverData {
+  pub value: String,
+  pub range: (u32, u32),
+  pub line: u32,
+  pub point: Point,
+  pub markdown_data: Vec<iced::widget::markdown::Item>,
+}
+
 struct EditorState {
   focused: i32,
   col: i32,
@@ -186,7 +207,7 @@ struct EditorState {
   scrollable_offset: f32,
   manual_scroll: bool,
   manual_scroll_number: bool,
-  indent_lines: IndentLines,
+  canvas: EditorCanvas,
   bounds: iced::Rectangle<f32>,
   editor_bounds: Size,
   creation_state: CreationState,
@@ -199,6 +220,18 @@ struct EditorState {
   editor_drop_active: bool,
   dropped: bool,
   engine: Option<EngineWrapper>,
+  mouse_pos: Point,
+  last_mouse_move: Instant,
+  hover_data: Option<HoverData>,
+  diagnostics: HashMap<String, Vec<serde_json::Value>>,
+  hover_markdown_bounds: iced::Rectangle<f32>,
+  hover_markdown_point: Point,
+  hover_markdown_hovered: bool,
+  completion_data: Option<Vec<CompletionChoice>>,
+  completion_selection: Option<CompletionChoice>,
+  completion_point: Point,
+  completion_text: String,
+  markdown_highlighter: RefCell<Highlighter>,
 }
 
 impl EditorState {
@@ -208,8 +241,8 @@ impl EditorState {
       col: -1,
       open_file: String::new(),
       context_menu: None,
-      scroll_offset: None,
-      indent_lines: IndentLines::new(),
+      scroll_offset: Some(AbsoluteOffset { x: 0.0, y: 0.0 }),
+      canvas: EditorCanvas::new(),
       bounds: iced::Rectangle::default(),
       editor_bounds: Size::new(0.0, 0.0),
       open_file_extension: String::new(),
@@ -224,6 +257,18 @@ impl EditorState {
       editor_drop_active: false,
       engine: Some(EngineWrapper::new(EditorEngine::Vim)),
       scrollable_offset: 0.0,
+      mouse_pos: Point { x: 0.0, y: 0.0 },
+      last_mouse_move: Instant::now(),
+      hover_data: None,
+      diagnostics: HashMap::new(),
+      hover_markdown_bounds: iced::Rectangle::default(),
+      hover_markdown_point: Point::new(0.0, 0.0),
+      hover_markdown_hovered: false,
+      markdown_highlighter: RefCell::new(Highlighter::new()),
+      completion_data: None,
+      completion_selection: None,
+      completion_point: Point::new(0.0, 0.0),
+      completion_text: String::new(),
       creation_state: CreationState {
         folder: String::new(),
         data: None,
@@ -248,21 +293,36 @@ impl EditorState {
   }
 }
 
-struct IndentLines {
+pub struct DiagnosticData {
+  message: String,
+  line: f32,
+  range: (f32, f32),
+  severity: u32,
+}
+
+struct EditorCanvas {
   lines: Vec<String>,
   cache: canvas::Cache,
   focused_bracket: Option<((usize, usize), (usize, usize))>,
   focused_line: Option<f32>,
+  hover_data: Option<(u32, (u32, u32))>,
+  diagnostics: Option<Vec<DiagnosticData>>,
 }
 
-impl IndentLines {
+impl EditorCanvas {
   fn new() -> Self {
     Self {
       lines: vec![],
       cache: canvas::Cache::new(),
       focused_bracket: None,
       focused_line: None,
+      hover_data: None,
+      diagnostics: None,
     }
+  }
+
+  fn set_hover_data(&mut self, hover_data: Option<(u32, (u32, u32))>) {
+    self.hover_data = hover_data;
   }
 
   fn reset_lines(&mut self, lines: Vec<String>) {
@@ -289,7 +349,7 @@ fn get_indent(line: &String) -> i32 {
   indent_level
 }
 
-impl<Message> canvas::Program<Message> for IndentLines {
+impl<Message> canvas::Program<Message> for EditorCanvas {
   type State = ();
 
   fn draw(
@@ -317,9 +377,174 @@ impl<Message> canvas::Program<Message> for IndentLines {
           },
         );
       }
+
+      if let Some(diagnostics) = &self.diagnostics {
+        for diag in diagnostics {
+          if diag.severity <= 2 {
+            let underline_path = canvas::Path::new(|builder| {
+              let scale_factor = 10.25;
+              let start_x = diag.range.0 * scale_factor;
+              let end_x = diag.range.1 * scale_factor;
+              let y = diag.line * LINE_HEIGHT_PX;
+
+              builder.move_to(Point::new(start_x, y));
+
+              let amplitude = 3.0;
+              let wavelength = 8.0;
+
+              let mut x = start_x;
+
+              while x <= end_x {
+                let mid_x = x + wavelength / 2.0;
+                builder.quadratic_curve_to(
+                  Point::new(x + wavelength / 4.0, y - amplitude),
+                  Point::new(mid_x, y),
+                );
+
+                let next_x = x + wavelength;
+                builder.quadratic_curve_to(
+                  Point::new(mid_x + wavelength / 4.0, y + amplitude),
+                  Point::new(next_x, y),
+                );
+
+                x = next_x;
+              }
+            });
+
+            frame.stroke(
+              &underline_path,
+              canvas::Stroke {
+                style: geometry::Style::Solid(if diag.severity == 1 {
+                  Colors::Red.get_color()
+                } else {
+                  Colors::Orange.get_color()
+                }),
+                ..Default::default()
+              },
+            );
+          } else {
+            let circle_path = canvas::Path::new(|builder| {
+              let start_x = diag.range.0 * 10.0;
+              // let end_x = diag.range.1 * 10.0;
+              let y = diag.line * LINE_HEIGHT_PX;
+              let radii = 1.5;
+              let diameter = radii * 2.0;
+
+              builder.move_to(Point::new(start_x, y));
+
+              for i in 0..3 {
+                let float_i = i as f32;
+                builder.circle(
+                  Point::new(
+                    start_x + ((float_i + 1.0) * diameter) + (float_i * radii),
+                    y,
+                  ),
+                  radii,
+                );
+              }
+            });
+
+            frame.fill(
+              &circle_path,
+              canvas::Fill {
+                style: geometry::Style::Solid(Colors::White.get_color()),
+                ..Default::default()
+              },
+            );
+          }
+        }
+      }
+
+      if let Some(hover_data) = &self.hover_data {
+        frame.fill_rectangle(
+          Point {
+            x: (EDITOR_FONT_SIZE * 0.6) * (hover_data.1.0 as f32),
+            y: LINE_HEIGHT_PX * (hover_data.0 as f32),
+          },
+          Size {
+            height: LINE_HEIGHT_PX,
+            width: (EDITOR_FONT_SIZE * 0.6) * ((hover_data.1.1 - hover_data.1.0) as f32),
+          },
+          canvas::Fill {
+            rule: canvas::fill::Rule::NonZero,
+            style: canvas::Style::Solid(Color::from_rgba(0.9, 0.9, 0.9, 0.1)),
+          },
+        );
+      }
     });
 
     vec![geometry]
+  }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompletionChoice {
+  pub label: String,
+  pub kind: CompletionKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CompletionKind {
+  Struct,
+  Function,
+  Module,
+  Variable,
+}
+
+impl std::fmt::Display for CompletionChoice {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    let icon = match self.kind {
+      CompletionKind::Struct => "🛠️",
+      CompletionKind::Function => "🔧",
+      CompletionKind::Module => "📦",
+      CompletionKind::Variable => "🔹",
+    };
+
+    write!(f, "{} {}", icon, self.label)
+  }
+}
+
+pub struct CustomMarkdownViewer<'a> {
+  highlighter: &'a RefCell<Highlighter>,
+}
+
+impl<'a> markdown::Viewer<'a, Message> for CustomMarkdownViewer<'a> {
+  fn on_link_click(url: markdown::Url) -> Message {
+    Message::MarkdownUrl(url)
+  }
+
+  fn code_block(
+    &self,
+    _settings: markdown::Settings,
+    language: Option<&'a str>,
+    code: &'a str,
+    _lines: &'a [markdown::Text],
+  ) -> Element<'a, Message> {
+    // let mut highlighter = Highlighter::new();
+    let mut highlighter = self.highlighter.borrow_mut();
+    highlighter.set_extension(language.unwrap_or("rs"));
+
+    let mut code_column = widget::column![];
+
+    for line in code.lines() {
+      let highlights = highlighter.highlight_code(0, line.to_string());
+      let mut line_row = widget::row![];
+
+      for highlight in highlights {
+        line_row = line_row.push(
+          widget::text!("{}", highlight.0)
+            .line_height(LINE_HEIGHT)
+            .font(CODE_FONT)
+            .style(move |_| widget::text::Style {
+              color: Some(highlight.1),
+            }),
+        )
+      }
+
+      code_column = code_column.push(line_row)
+    }
+
+    widget::container(code_column).into()
   }
 }
 
@@ -358,6 +583,8 @@ async fn read_d(tree: &mut HashMap<String, TreeChild>, path: &PathBuf) -> Vec<St
             content: fs::read_to_string(entry_path).await.unwrap_or_default(),
             is_open: false,
             is_hovered: false,
+            version: 1,
+            unsaved: false,
           },
         );
       }
@@ -484,7 +711,6 @@ impl Editor {
         pane_state: state,
         panes: vec![pane, epane],
         content: TextEditor::Content::new(),
-        terminal: Terminal::new(),
         local_term: local_term,
         focused_bracket: None,
         maximized: true,
@@ -494,6 +720,7 @@ impl Editor {
         window_size: Size::INFINITE,
         directory_hovered: false,
         window_interaction: Interaction::Pointer,
+        lsp_server: None,
         settings: Settings {
           is_open: false,
           category: SettingsCategory::General,
@@ -513,6 +740,10 @@ impl Editor {
           |_| Message::None(),
         ),
         task.map(Message::Terminal),
+        iced::window::get_latest()
+          .and_then(iced::window::get_scale_factor)
+          .map(|factor| dbg!(factor))
+          .discard(),
         iced::window::get_latest().and_then(|id| {
           iced::window::run_with_handle::<Message>(id, move |handle| match handle.as_ref() {
             iced::window::raw_window_handle::RawWindowHandle::Win32(h) => {

@@ -1,13 +1,11 @@
 [package]
-name = "rust-iced"
+name = "corrode-editor"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
 ansi-parser = "0.9.1"
 async-recursion = "1.1.1"
-conpty = "0.7.0"
-futures-channel = "0.3.31"
 iced = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev", default-features = false, features = [
     "svg",
     "advanced",
@@ -16,13 +14,12 @@ iced = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev", defaul
     "sipper",
     "tokio",
     "image",
+    "markdown",
 ] }
 iced_runtime = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev" }
 iced_core = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev", default-features = false }
 windows-sys = { version = "0.52", features = ["Win32_Graphics_Dwm"] }
-frozen_term = { git = "https://github.com/Rahn-IT/frostbyte_terminal", branch = "master", package = "frozen_term", features = [
-    "local-terminal",
-] }
+frozen_term = { path = "frozen_term", features = ["local-terminal"] }
 regex = "1.11.1"
 rfd = "0.15.4"
 serde_json = "1.0.142"
@@ -33,12 +30,12 @@ tree-sitter-javascript = "0.23.1"
 tree-sitter-python = "0.23.6"
 tree-sitter-rust = "0.24.0"
 tree-sitter-typescript = "0.23.2"
-vte = "0.15.0"
 thiserror = "2.0.16"
-cansi = "2.2.1"
 image = "0.25.6"
 notify = "8.2.0"
 wasmtime = "36.0.2"
+tokio-stream = { version = "0.1.17", features = ["sync"] }
+url = "2.5.7"
 
 [profile.dev]
 opt-level = 1
