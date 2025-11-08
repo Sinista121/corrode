@@ -12,10 +12,10 @@ pub fn background_color(c: Color) -> Option<Background> {
 }
 
 pub fn line(direction: &str, size: f32) -> widget::Rule<'static> {
-  let mut rule = widget::horizontal_rule(size);
+  let mut rule = widget::rule::horizontal(size);
 
   if direction == "vertical" {
-    rule = widget::vertical_rule(size);
+    rule = widget::rule::vertical(size);
   }
 
   rule.style(|_| widget::rule::Style {
@@ -42,25 +42,33 @@ pub fn get_language_svg(ext: String) -> &'static str {
     "gitignore" => "git.svg",
     "lock" => "lock.svg",
     "toml" => "toml.svg",
-    _ => "file-nc.svg",
+    _ => "file-white.svg",
   }
 }
 
 pub fn svg(path: &str, size: f32) -> widget::Svg<'_> {
+  let mut split = path.split("-");
+  let svg_name = split.next().unwrap().replace(".svg", "");
+
   let svg = widget::svg(iced::advanced::svg::Handle::from_path(Path::new(&format!(
-    "svg/{path}"
+    "svg/{svg_name}.svg"
   ))))
   .width(size)
   .height(size);
 
-  if path.ends_with("-nc.svg") {
-    svg.style(|_, _| widget::svg::Style {
-      color: Some(Colors::White.get_color()),
-    })
-  } else if path.ends_with("-yellow.svg") {
-    svg.style(|_, _| widget::svg::Style {
-      color: Some(Colors::Orange.get_color()),
-    })
+  if let Some(color) = split.next() {
+    match color.replace(".svg", "").as_str() {
+      "white" => svg.style(|_, _| widget::svg::Style {
+        color: Some(Colors::White.get_color()),
+      }),
+      "orange" => svg.style(|_, _| widget::svg::Style {
+        color: Some(Colors::Orange.get_color()),
+      }),
+      "red" => svg.style(|_, _| widget::svg::Style {
+        color: Some(Colors::Red.get_color()),
+      }),
+      _ => svg,
+    }
   } else {
     svg
   }

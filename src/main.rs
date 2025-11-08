@@ -16,7 +16,7 @@ use iced::{
 };
 use iced::{Element, Size};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -103,6 +103,28 @@ struct Settings {
   category: SettingsCategory,
 }
 
+#[derive(Debug, Clone, serde::Deserialize)]
+struct ExtensionData {
+  id: String,
+  name: String,
+  description: String,
+  author: String,
+  categories: Vec<String>,
+  version: String,
+  verified: bool,
+  repository: String,
+  download_url: String,
+  icon_url: String,
+}
+
+struct Extensions {
+  is_open: bool,
+  results: Vec<ExtensionData>,
+  extension_icons: HashMap<String, widget::image::Handle>,
+  installing_queue: HashSet<String>,
+  installed: HashSet<String>,
+}
+
 struct Editor {
   theme: Theme,
   folder: Folder,
@@ -119,6 +141,7 @@ struct Editor {
   window_interaction: Interaction,
   window_resize_direction: Option<Direction>,
   settings: Settings,
+  extensions: Extensions,
   directory_hovered: bool,
   lsp_server: Option<Arc<Mutex<LspServer>>>,
 }
@@ -223,7 +246,7 @@ struct EditorState {
   mouse_pos: Point,
   last_mouse_move: Instant,
   hover_data: Option<HoverData>,
-  diagnostics: HashMap<String, Vec<serde_json::Value>>,
+  diagnostics: HashMap<String, Vec<DiagnosticData>>,
   hover_markdown_bounds: iced::Rectangle<f32>,
   hover_markdown_point: Point,
   hover_markdown_hovered: bool,
@@ -293,6 +316,7 @@ impl EditorState {
   }
 }
 
+#[derive(Clone)]
 pub struct DiagnosticData {
   message: String,
   line: f32,
@@ -725,6 +749,13 @@ impl Editor {
           is_open: false,
           category: SettingsCategory::General,
         },
+        extensions: Extensions {
+          is_open: false,
+          results: vec![],
+          extension_icons: HashMap::new(),
+          installing_queue: HashSet::new(),
+          installed: HashSet::new(),
+        },
         folder: Folder {
           path: String::new(),
           name: String::new(),
@@ -740,11 +771,11 @@ impl Editor {
           |_| Message::None(),
         ),
         task.map(Message::Terminal),
-        iced::window::get_latest()
-          .and_then(iced::window::get_scale_factor)
+        iced::window::latest()
+          .and_then(iced::window::scale_factor)
           .map(|factor| dbg!(factor))
           .discard(),
-        iced::window::get_latest().and_then(|id| {
+        iced::window::latest().and_then(|id| {
           iced::window::run_with_handle::<Message>(id, move |handle| match handle.as_ref() {
             iced::window::raw_window_handle::RawWindowHandle::Win32(h) => {
               let hwnd = h.hwnd;
@@ -803,7 +834,7 @@ impl Editor {
   }
 
   fn view(&self) -> iced::Element<'_, Message> {
-    view(self)
+    view::view(self)
   }
 }
 

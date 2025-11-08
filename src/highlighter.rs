@@ -16,7 +16,7 @@ use tree_sitter_rust::{HIGHLIGHTS_QUERY as RUST_HQ, LANGUAGE as RUST_LANG};
 
 use crate::colors::Colors;
 
-const HIGHLIGHT_RULES: [(&str, Colors); 29] = [
+const HIGHLIGHT_RULES: [(&str, Colors); 27] = [
   ("keyword", Colors::Purple),
   ("function", Colors::Blue),
   ("string", Colors::Green),
@@ -24,12 +24,11 @@ const HIGHLIGHT_RULES: [(&str, Colors); 29] = [
   ("number", Colors::Orange),
   ("type", Colors::Yellow),
   ("operator", Colors::Cyan),
-  ("variable", Colors::Red),
+  // ("variable", Colors::Red),
   ("module", Colors::Blue),
   ("constant", Colors::Yellow),
   ("property", Colors::Red),
   ("attribute", Colors::Green),
-  ("class", Colors::Red),
   ("constructor", Colors::Yellow),
   ("enum", Colors::Purple),
   ("interface", Colors::Blue),
@@ -39,11 +38,11 @@ const HIGHLIGHT_RULES: [(&str, Colors); 29] = [
   ("namespace", Colors::Purple),
   ("identifier", Colors::Yellow),
   ("variable.parameter", Colors::Red),
+  ("variable.builtin", Colors::Purple),
   ("punctuation.bracket", Colors::Orange),
   ("type.builtin", Colors::Yellow),
   ("function.call", Colors::Purple),
   ("variable.builtin", Colors::Yellow),
-  ("variable.other.readwrite", Colors::Red),
   ("mutable", Colors::Orange),
   ("escape", Colors::Cyan),
 ];

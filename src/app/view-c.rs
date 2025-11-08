@@ -11,8 +11,9 @@ use std::path::PathBuf;
 use std::{collections::HashMap, path::Path};
 
 use crate::{
-  CODE_FONT, CreationState, CustomMarkdownViewer, EDITOR_CONTEXT_MENU_WIDTH, EDITOR_FONT_SIZE,
-  EDITOR_ROW_HEIGHT, Editor, LINE_HEIGHT, Panes, SettingsCategory, TreeChild, border, button_style,
+  CODE_FONT, CreationState, CustomMarkdownViewer, DiagnosticData, EDITOR_CONTEXT_MENU_WIDTH,
+  EDITOR_FONT_SIZE, EDITOR_ROW_HEIGHT, Editor, LINE_HEIGHT, Panes, SettingsCategory, TreeChild,
+  border, button_style,
   colors::Colors,
   components::{pick_list::pick_list, scrollable::scrollable, text_editor::text_editor},
   container_style,
@@ -32,7 +33,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
             .padding(padding!(right = 5.0)),
           button(
             widget::row![
-              helper::svg("folder-nc.svg", 20.0),
+              helper::svg("folder-white.svg", 20.0),
               widget::text!("Open Folder")
             ]
             .spacing(5)
@@ -67,9 +68,12 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
             }
           })),
           button(
-            widget::row![helper::svg("magnify-nc.svg", 20.0), widget::text!("Search")]
-              .spacing(5)
-              .align_y(Vertical::Center)
+            widget::row![
+              helper::svg("magnify-white.svg", 20.0),
+              widget::text!("Search")
+            ]
+            .spacing(5)
+            .align_y(Vertical::Center)
           )
           .style(|_: &Theme, status: widget::button::Status| {
             match status {
@@ -94,7 +98,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
           }),
           button(
             widget::row![
-              helper::svg("terminal-nc.svg", 20.0),
+              helper::svg("terminal-white.svg", 20.0),
               widget::text!("Terminal")
             ]
             .spacing(5)
@@ -123,9 +127,12 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
           })
           .on_press(Message::ToggleTerminal()),
           button(
-            widget::row![helper::svg("cog-nc.svg", 20.0), widget::text!("Settings")]
-              .spacing(5)
-              .align_y(Vertical::Center)
+            widget::row![
+              helper::svg("cog-white.svg", 20.0),
+              widget::text!("Settings")
+            ]
+            .spacing(5)
+            .align_y(Vertical::Center)
           )
           .style(|_: &Theme, status: widget::button::Status| {
             match status {
@@ -153,10 +160,10 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
         .align_y(Vertical::Center)
         .spacing(10)
         .padding(10),
-        widget::horizontal_space(),
+        widget::space::horizontal(),
         widget::row![
           button(
-            widget::container(helper::svg("minus-nc.svg", 16.0))
+            widget::container(helper::svg("minus-white.svg", 16.0))
               .height(40)
               .width(40)
               .align_y(Vertical::Center)
@@ -175,9 +182,9 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
             widget::container(helper::svg(
               {
                 if editor.maximized {
-                  "minimize-nc.svg"
+                  "minimize-white.svg"
                 } else {
-                  "maximize-nc.svg"
+                  "maximize-white.svg"
                 }
               },
               16.0
@@ -197,7 +204,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
           })
           .on_press(Message::ToggleMaximize()),
           button(
-            widget::container(helper::svg("close-nc.svg", 18.0))
+            widget::container(helper::svg("close-white.svg", 18.0))
               .height(40)
               .width(40)
               .align_y(Vertical::Center)
@@ -207,18 +214,11 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
             match status {
               widget::button::Status::Hovered => {
                 if editor.maximized {
-                  button_style!(background = background_color(Color::from_rgb(0.65, 0.0, 0.0)))
+                  button_style!(background = background_color(Color::from_rgb(0.8, 0.0, 0.0)))
                 } else {
                   button_style!(
-                    background = background_color(Color::from_rgb(0.65, 0.0, 0.0)),
-                    border = border!(
-                      radius = Radius {
-                        bottom_left: 0.0,
-                        bottom_right: 0.0,
-                        top_left: 0.0,
-                        top_right: 6.0
-                      }
-                    )
+                    background = background_color(Color::from_rgb(0.8, 0.0, 0.0)),
+                    border = border!(radius = Radius::top_right(Radius::default(), 6.0))
                   )
                 }
               }
@@ -267,38 +267,66 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                     helper::svg(
                       if t == "folder" {
                         if is_open == false {
-                          "folder-nc.svg"
+                          "folder-white.svg"
                         } else {
-                          "folder-open-nc.svg"
+                          "folder_open-white.svg"
                         }
                       } else {
                         get_language_svg(ext)
                       },
                       20.0
                     ),
-                    if let Some(_) = diagnostics {
-                      widget::text!("{}", name).style(|_| widget::text::Style {
-                        color: Some(Colors::Orange.get_color()),
-                      })
-                    } else {
-                      widget::text!("{}", name)
-                    },
-                    widget::horizontal_space(),
                     if let Some(diag) = diagnostics
-                      && t != "folder"
+                      && let Some(diag_count) = diagnostics.as_ref().and_then(|diag| Some(
+                        diag
+                          .iter()
+                          .filter(|d| d.severity < 3)
+                          .collect::<Vec<_>>()
+                          .len()
+                      ))
+                      && diag_count > 0
                     {
                       widget::row![
-                        widget::text!("{}", diag.len())
-                          .size(16.0)
-                          .style(|_| widget::text::Style {
-                            color: Some(Colors::Orange.get_color())
+                        widget::text!("{}", name).style(|_| {
+                          widget::text::Style {
+                            color: Some(
+                              if diag.iter().any(|d| d.severity == 2) {
+                                Colors::Orange
+                              } else {
+                                Colors::Red
+                              }
+                              .get_color(),
+                            ),
+                          }
+                        }),
+                        widget::space::horizontal(),
+                        widget::row![
+                          widget::text!("{}", diag_count).size(16.0).style(|_| {
+                            widget::text::Style {
+                              color: Some(
+                                if diag.iter().any(|d| d.severity == 2) {
+                                  Colors::Orange
+                                } else {
+                                  Colors::Red
+                                }
+                                .get_color(),
+                              ),
+                            }
                           }),
-                        helper::svg("alert-yellow.svg", 18.0),
+                          helper::svg(
+                            if diag.iter().any(|d| d.severity == 2) {
+                              "alert-orange.svg"
+                            } else {
+                              "alert-red.svg"
+                            },
+                            18.0
+                          ),
+                        ]
+                        .spacing(4)
+                        .align_y(Vertical::Center)
                       ]
-                      .spacing(4)
-                      .align_y(Vertical::Center)
                     } else {
-                      widget::row![]
+                      widget::row![widget::text!("{}", name)]
                     }
                   ]
                   .spacing(10)
@@ -421,9 +449,9 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                     widget::row![
                       helper::svg(
                         if temp_type == "folder" {
-                          "folder-nc.svg"
+                          "folder-white.svg"
                         } else {
-                          "file-nc.svg"
+                          "file-white.svg"
                         },
                         20.0
                       ),
@@ -565,9 +593,9 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                 widget::row![
                   widget::container(widget::text!("{}", editor.folder.name.to_uppercase()))
                     .padding([5, 0]),
-                  widget::horizontal_space(),
+                  widget::space::horizontal(),
                   widget::row![
-                    button(helper::svg("file_add-nc.svg", 18.0))
+                    button(helper::svg("file_add-white.svg", 18.0))
                       .style(|_: &Theme, status: widget::button::Status| {
                         match status {
                           widget::button::Status::Hovered => {
@@ -584,7 +612,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                       .on_press(Message::Callable(|| {
                         Message::Creation(String::from("file"))
                       })),
-                    button(helper::svg("folder_add-nc.svg", 18.0))
+                    button(helper::svg("folder_add-white.svg", 18.0))
                       .style(|_: &Theme, status: widget::button::Status| {
                         match status {
                           widget::button::Status::Hovered => {
@@ -721,7 +749,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
             widget::row![
               helper::svg(helper::get_language_svg(ext), tab_font_size),
               widget::container(widget::text!("{}", filename).size(tab_font_size - 1.0)),
-              button(helper::svg("close-nc.svg", tab_font_size))
+              button(helper::svg("close-white.svg", tab_font_size))
                 .style(|_: &Theme, status: widget::button::Status| {
                   match status {
                     widget::button::Status::Hovered => {
@@ -796,7 +824,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                   line("vertical", 1.0),
                   widget::container(
                     widget::row![
-                      button(helper::svg("save-nc.svg", EDITOR_FONT_SIZE + 3.0))
+                      button(helper::svg("save-white.svg", EDITOR_FONT_SIZE + 3.0))
                         .style(|_: &Theme, status: widget::button::Status| {
                           match status {
                             widget::button::Status::Hovered => {
@@ -1012,20 +1040,25 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                         {
                           let completion_vec = completion_data.clone();
                           widget::container(widget::row![
-                            widget::horizontal_space().width(completion_pos.x),
+                            widget::space::horizontal().width(completion_pos.x),
                             widget::column![
-                              widget::vertical_space().height(completion_pos.y),
+                              widget::space::vertical().height(completion_pos.y),
                               widget::container(
                                 pick_list(
                                   completion_vec,
                                   editor.editor_state.completion_selection.clone(),
                                   |f| Message::None()
                                 )
+                                .padding(5)
                                 .style(|_, _| {
                                   extenders::PickList::Style {
                                     text_color: Color::WHITE,
                                     background: background_color(Colors::Dark.get_color()).unwrap(),
-                                    border: border!(),
+                                    border: border!(
+                                      radius = border_radius(2.0),
+                                      color = Colors::Border.get_color(),
+                                      width = 2.0
+                                    ),
                                     handle_color: Colors::Dark.get_color(),
                                     placeholder_color: Colors::Gray.get_color(),
                                   }
@@ -1034,7 +1067,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                                   text_color: Color::WHITE,
                                   background: background_color(Colors::Dark.get_color()).unwrap(),
                                   border: border!(
-                                    radius = border_radius(5.0),
+                                    radius = border_radius(2.0),
                                     color = Colors::Border.get_color(),
                                     width = 2.0
                                   ),
@@ -1045,10 +1078,11 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                                 .handle(extenders::PickList::Handle::None)
                               )
                               .style(|_| container_style!(
-                                border = border!(radius = border_radius(5.0))
+                                border = border!(radius = border_radius(2.0))
                               ))
-                              .width(Length::Shrink)
-                              .height(Length::Shrink)
+                              .padding(5)
+                              .width(400.0)
+                              .height(300)
                             ]
                           ])
                         } else {
@@ -1064,9 +1098,9 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                           && editor.editor_state.hover_markdown_hovered
                         {
                           widget::container(widget::row![
-                            widget::horizontal_space().width(hover_pos.x),
+                            widget::space::horizontal().width(hover_pos.x),
                             widget::column![
-                              widget::vertical_space().height(hover_pos.y),
+                              widget::space::vertical().height(hover_pos.y),
                               widget::mouse_area(
                                 widget::container(
                                   widget::scrollable(
@@ -1096,7 +1130,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                                       .map(|msg| msg)
                                     )
                                     .id("hover-markdown-container")
-                                    .padding(padding!(bottom = 10.0))
+                                    .padding(padding!(bottom = 5.0, top = 2.0))
                                   )
                                   .direction(Direction::Both {
                                     vertical: widget::scrollable::Scrollbar::default()
@@ -1172,14 +1206,14 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                       {
                         if let Some(context_pos) = editor.editor_state.context_menu {
                           widget::container(widget::row![
-                            widget::horizontal_space().width(context_pos.x),
+                            widget::space::horizontal().width(context_pos.x),
                             widget::column![
-                              widget::vertical_space().height(context_pos.y),
+                              widget::space::vertical().height(context_pos.y),
                               widget::container(
                                 widget::column![
                                   button(
                                     widget::row![
-                                      helper::svg("format-nc.svg", 20.0),
+                                      helper::svg("format-white.svg", 20.0),
                                       widget::text!("Format Document")
                                     ]
                                     .spacing(5)
@@ -1207,7 +1241,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                                   .on_press(Message::Callable(|| { Message::FormatDocument() })),
                                   button(
                                     widget::row![
-                                      helper::svg("copy-nc.svg", 20.0),
+                                      helper::svg("copy-white.svg", 20.0),
                                       widget::text!("Copy")
                                     ]
                                     .spacing(5)
@@ -1247,7 +1281,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                                   })),
                                   button(
                                     widget::row![
-                                      helper::svg("paste-nc.svg", 20.0),
+                                      helper::svg("paste-white.svg", 20.0),
                                       widget::text!("Paste")
                                     ]
                                     .spacing(5)
@@ -1287,7 +1321,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                                   })),
                                   button(
                                     widget::row![
-                                      helper::svg("cut-nc.svg", 20.0),
+                                      helper::svg("cut-white.svg", 20.0),
                                       widget::text!("Cut")
                                     ]
                                     .spacing(5)
@@ -1385,9 +1419,9 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                   widget::container(
                     widget::row![
                       "Settings",
-                      widget::horizontal_space(),
+                      widget::space::horizontal(),
                       widget::container(
-                        button(helper::svg("return-nc.svg", 18.0))
+                        button(helper::svg("return-white.svg", 18.0))
                           .style(|_: &Theme, status: widget::button::Status| {
                             match status {
                               widget::button::Status::Hovered => {
@@ -1462,7 +1496,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
                         widget::column![widget::container(
                           widget::row![
                             widget::text!("Confirmation on delete").size(16.0),
-                            button(helper::svg("checkbox-nc.svg", 18.0)).padding(3) // .on_press(Message::SetSettingsCategory(item.1))
+                            button(helper::svg("checkbox-white.svg", 18.0)).padding(3) // .on_press(Message::SetSettingsCategory(item.1))
                           ]
                           .spacing(10)
                           .align_y(Vertical::Center)
@@ -1512,9 +1546,9 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
             widget::container(
               widget::row![
                 widget::text!("Terminal"),
-                widget::horizontal_space(),
+                widget::space::horizontal(),
                 widget::container(
-                  button(helper::svg("close-nc.svg", 20.0))
+                  button(helper::svg("close-white.svg", 20.0))
                     .style(|_: &Theme, status: widget::button::Status| {
                       match status {
                         widget::button::Status::Hovered => {
@@ -1550,7 +1584,7 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
       use crate::engines::wrapper::EditorMode;
 
       let fsize = EDITOR_FONT_SIZE - 3.0;
-      let mut row = widget::row![widget::horizontal_space()];
+      let mut row = widget::row![widget::space::horizontal()];
 
       if let Some(e) = editor.editor_state.engine {
         let mut text = "-- NORMAL --";
@@ -1607,9 +1641,9 @@ pub fn view(editor: &Editor) -> iced::Element<'_, Message> {
           widget::mouse_area(widget::stack![
             layout,
             widget::container(widget::row![
-              widget::horizontal_space().width(editor.editor_state.drag_pos.x + 10.0),
+              widget::space::horizontal().width(editor.editor_state.drag_pos.x + 10.0),
               widget::column![
-                widget::vertical_space().height(editor.editor_state.drag_pos.y + 10.0),
+                widget::space::vertical().height(editor.editor_state.drag_pos.y + 10.0),
                 widget::container(
                   widget::text!("{}", {
                     let mut name = "";

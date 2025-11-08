@@ -486,14 +486,16 @@ where
       state,
     );
 
-    operation.container(self.id.as_ref().map(|id| &id.0), bounds, &mut |operation| {
-      self.content.as_widget_mut().operate(
-        &mut tree.children[0],
-        layout.children().next().unwrap(),
-        renderer,
-        operation,
-      );
-    });
+    operation.container(self.id.as_ref().map(|id| &id.0), bounds);
+
+    // operation.container(self.id.as_ref().map(|id| &id.0), bounds, &mut |operation| {
+    //   self.content.as_widget_mut().operate(
+    //     &mut tree.children[0],
+    //     layout.children().next().unwrap(),
+    //     renderer,
+    //     operation,
+    //   );
+    // });
   }
 
   fn update(
@@ -1070,7 +1072,7 @@ pub struct Id(widget::Id);
 
 impl Id {
   /// Creates a custom [`Id`].
-  pub fn new(id: impl Into<std::borrow::Cow<'static, str>>) -> Self {
+  pub fn new(id: &'static str) -> Self {
     Self(widget::Id::new(id))
   }
 
@@ -1474,7 +1476,7 @@ impl Scrollbars {
         None
       } else {
         // min height for easier grabbing with super tall content
-        let scroller_height = 30.0;//(scrollbar_bounds.height * ratio).max(2.0);
+        let scroller_height = (scrollbar_bounds.height * ratio).max(2.0); //30.0;
         let scroller_offset = translation.y * ratio * scrollbar_bounds.height / bounds.height;
 
         let scroller_bounds = Rectangle {

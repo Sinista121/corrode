@@ -14,8 +14,8 @@ use crate::core::{
   Rectangle, Shell, Size, Theme, Vector, Widget,
 };
 
-use crate::extenders::Menu::{self as menu, Menu};
 use crate::LINE_HEIGHT_PX;
+use crate::extenders::Menu::{self as menu, Menu};
 
 use std::borrow::Borrow;
 use std::f32;
@@ -348,6 +348,9 @@ where
       Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
         state.keyboard_modifiers = *modifiers;
       }
+      Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) => {
+        println!("KEY BRU: {:#?}", key);
+      }
       _ => {}
     };
 
@@ -412,15 +415,6 @@ where
       &self.class,
       self.last_status.unwrap_or(Status::Active),
     );
-
-    // renderer.fill_quad(
-    //   renderer::Quad {
-    //     bounds,
-    //     border: style.border,
-    //     ..renderer::Quad::default()
-    //   },
-    //   style.background,
-    // );
 
     let handle = match &self.handle {
       Handle::Arrow { size } => Some((

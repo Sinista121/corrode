@@ -1,6 +1,6 @@
 use std::{collections::HashMap, path::PathBuf, time::Instant};
 
-use crate::{extenders::TextEditor::Action, lsp::LspServer, Folder, SettingsCategory, TreeChild};
+use crate::{ExtensionData, Folder, SettingsCategory, TreeChild, extenders::TextEditor::Action, lsp::LspServer};
 use frozen_term::local_terminal;
 use iced::{
   mouse::Interaction, widget::{pane_grid, scrollable::AbsoluteOffset}, window::{Direction, Id}, Event
@@ -41,6 +41,11 @@ pub enum Message {
   SetDirectoryHovered(bool),
   SetSettingsCategory(SettingsCategory),
   ToggleSettings(),
+  ToggleExtensions(),
+  ExtensionList(Vec<ExtensionData>),
+  InstallExtension(String),
+  ExtensionIconLoaded(String, Result<iced::widget::image::Handle, String>),
+  ExtensionInstalled(String, Result<(), String>),
   ActivateTab(String),
   CloseTab(String),
   TreeItemPress(String),

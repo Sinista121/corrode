@@ -14,8 +14,8 @@ use tokio_stream::{Stream, wrappers::BroadcastStream};
 
 use crate::{
   CompletionChoice, CompletionKind, DiagnosticData, EDITOR_CONTEXT_MENU_HEIGHT,
-  EDITOR_CONTEXT_MENU_WIDTH, EDITOR_FONT_SIZE, EDITOR_INDENT_SIZE, Editor, Folder, HoverData,
-  LINE_HEIGHT_PX, Panes, TabFile, TreeChild,
+  EDITOR_CONTEXT_MENU_WIDTH, EDITOR_FONT_SIZE, EDITOR_INDENT_SIZE, Editor, ExtensionData, Folder,
+  HoverData, LINE_HEIGHT_PX, Panes, TabFile, TreeChild,
   engines::wrapper::{EditorMode, EngineMessage, EngineWrapper},
   extenders::TextEditor::{self, Content},
   formatter, get_directory_tree, get_indent, lsp,
@@ -35,40 +35,7 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
 
       let diagnostics = editor.editor_state.diagnostics.get(&path);
       if let Some(diags) = diagnostics {
-        let mut points = vec![];
-        for diag in diags {
-          println!("DATA: {}", diag);
-
-          if let Some(range) = diag.get("range")
-            && let Some(message) = diag.get("message").and_then(|m| m.as_str())
-            && let Some(severity) = diag.get("severity").and_then(|s| s.as_u64())
-          {
-            if let Some(line) = range
-              .get("start")
-              .and_then(|e| e.get("line"))
-              .and_then(|l| l.as_f64())
-              && let Some(start) = range
-                .get("start")
-                .and_then(|e| e.get("character"))
-                .and_then(|c| c.as_f64())
-              && let Some(end) = range
-                .get("end")
-                .and_then(|e| e.get("character"))
-                .and_then(|c| c.as_f64())
-            {
-              points.push(DiagnosticData {
-                message: message.to_string(),
-                severity: severity as u32,
-                line: line as f32 + 1.0,
-                range: (start as f32, end as f32),
-              });
-
-              println!("DIAG: {line}-{start}-{end} | MSG: {}", message);
-            }
-          }
-        }
-
-        editor.editor_state.canvas.diagnostics = Some(points);
+        editor.editor_state.canvas.diagnostics = Some(diags.to_vec());
       }
 
       let mut file_content = String::new();
@@ -88,6 +55,7 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
 
       editor.editor_state.file_open = true;
       editor.settings.is_open = false;
+      editor.extensions.is_open = false;
       editor.editor_state.open_file_extension = ext.clone();
 
       if let Some(prev_tab) = editor.editor_state.tabs.iter_mut().find(|t| t.is_open) {
@@ -137,11 +105,13 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
     }
 
     Task::batch(vec![
-      widget::container::visible_bounds("editor-container").map(Message::EditorBounds),
-      task,
       iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus::<
         Message,
       >()),
+      widget::selector::find_by_id("editor-container")
+        .and_then(|f| Task::perform(async move { f.visible_bounds() }, |r| r))
+        .map(Message::EditorBounds),
+      task,
     ])
   }
 
@@ -247,6 +217,128 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
       editor.settings.is_open = !editor.settings.is_open;
 
       Task::none()
+    }
+
+    Message::ExtensionList(res) => {
+      // Load all icons
+      let icon_tasks: Vec<Task<Message>> = res
+        .iter()
+        .filter_map(|ext| {
+          let icon_url = &ext.icon_url;
+          let id = ext.id.clone();
+          let url = icon_url.clone();
+
+          Some(Task::perform(
+            async move {
+              match reqwest::get(&url).await {
+                Ok(response) => match response.bytes().await {
+                  Ok(bytes) => Ok(widget::image::Handle::from_bytes(bytes)),
+                  Err(e) => Err(e.to_string()),
+                },
+                Err(e) => Err(e.to_string()),
+              }
+            },
+            move |result| Message::ExtensionIconLoaded(id, result),
+          ))
+        })
+        .collect();
+
+      editor.extensions.results = res;
+
+      Task::batch(icon_tasks)
+    }
+
+    Message::ExtensionIconLoaded(id, result) => {
+      if let Ok(handle) = result {
+        editor.extensions.extension_icons.insert(id, handle);
+      }
+
+      Task::none()
+    }
+
+    Message::InstallExtension(id) => {
+      let Some(ext) = editor
+        .extensions
+        .results
+        .iter()
+        .find(|e| e.id == id)
+        .cloned()
+      else {
+        return Task::none();
+      };
+
+      editor.extensions.installing_queue.insert(id.clone());
+
+      Task::perform(
+        async move {
+          let response = reqwest::get(&ext.download_url)
+            .await
+            .map_err(|e| e.to_string())?;
+
+          let wasm_bytes = response.bytes().await.map_err(|e| e.to_string())?;
+          let extensions_dir = std::path::PathBuf::from("./extensions");
+
+          tokio::fs::create_dir_all(&extensions_dir)
+            .await
+            .map_err(|e| e.to_string())?;
+
+          let file_path = extensions_dir.join(format!("{}.wasm", ext.id));
+          tokio::fs::write(&file_path, wasm_bytes)
+            .await
+            .map_err(|e| e.to_string())?;
+
+          Ok(())
+        },
+        move |result| Message::ExtensionInstalled(id, result),
+      )
+    }
+
+    Message::ExtensionInstalled(id, result) => {
+      editor.extensions.installing_queue.remove(&id);
+
+      match result {
+        Ok(()) => {
+          editor.extensions.installed.insert(id.clone());
+          println!("✅ Extension {} installed successfully!", id);
+
+          // TODO: Load the WASM plugin here
+          // self.load_extension(&id)?;
+        }
+        Err(e) => {
+          eprintln!("❌ Failed to install extension {}: {}", id, e);
+        }
+      }
+
+      Task::none()
+    }
+
+    Message::ToggleExtensions() => {
+      if editor.editor_state.file_open {
+        editor.editor_state.file_open = false;
+      } else if editor.editor_state.tabs.len() > 0 {
+        editor.editor_state.file_open = true;
+      }
+
+      if editor.extensions.is_open {
+        editor.extensions.is_open = false;
+        Task::none()
+      } else {
+        editor.extensions.is_open = true;
+        Task::perform(
+          async {
+            let url = "https://raw.githubusercontent.com/Sinista121/corrode-extensions/main/extension_registry.json";
+            let response = reqwest::get(url).await?;
+            let extensions: Vec<ExtensionData> = response.json().await?;
+
+            println!("{:#?}", extensions);
+
+            Ok(extensions)
+          },
+          |res: Result<Vec<ExtensionData>, reqwest::Error>| {
+            Message::ExtensionList(res.expect("Extension List Failed"))
+          },
+        )
+      }
     }
 
     Message::SetSettingsCategory(category) => {
@@ -414,7 +506,7 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
 
       editor.editor_state.update_scroll_offset(Some(offset));
       editor.editor_state.manual_scroll = true;
-      return widget::scrollable::scroll_to::<Message>("content-scroller", offset);
+      return widget::operation::scroll_to::<Message>("content-scroller", offset);
     }
 
     Message::FormatDocument() => {
@@ -432,6 +524,7 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
       if let Some(bounds) = rect {
         editor.editor_state.bounds = bounds;
       }
+
       Task::none()
     }
 
@@ -565,7 +658,7 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
         content: String::new(),
       });
 
-      widget::text_input::focus("creation-input")
+      widget::operation::focus("creation-input")
     }
 
     Message::CreationContent(content) => {
@@ -742,8 +835,6 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
 
             let mut points = vec![];
             for diag in &diags {
-              println!("DATA: {}", diag);
-
               if let Some(range) = diag.get("range")
                 && let Some(message) = diag.get("message").and_then(|m| m.as_str())
                 && let Some(severity) = diag.get("severity").and_then(|s| s.as_u64())
@@ -771,13 +862,13 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
               }
             }
 
-            editor.editor_state.canvas.diagnostics = Some(points);
+            editor.editor_state.canvas.diagnostics = Some(points.clone());
             editor.editor_state.canvas.redraw();
 
             editor
               .editor_state
               .diagnostics
-              .insert(path_str.clone(), diags);
+              .insert(path_str.clone(), points);
           } else {
             if let Some(lsp) = &editor.lsp_server {
               let lsp_serv = lsp.clone();
@@ -823,9 +914,46 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
           if let Some(p) = path {
             if let Some(rest) = p.to_str().unwrap().to_string().strip_prefix("c:\\") {
               let path_str = format!("C:\\{rest}");
-              println!("DIAGNOSTIC FOR URI: {}", path_str);
+              println!("STREAM DIAGNOSTIC FOR URI: {}", path_str);
 
-              editor.editor_state.diagnostics.insert(path_str, diags);
+              let mut points = vec![];
+              for diag in &diags {
+                if let Some(range) = diag.get("range")
+                  && let Some(message) = diag.get("message").and_then(|m| m.as_str())
+                  && let Some(severity) = diag.get("severity").and_then(|s| s.as_u64())
+                {
+                  if let Some(line) = range
+                    .get("start")
+                    .and_then(|e| e.get("line"))
+                    .and_then(|l| l.as_f64())
+                    && let Some(start) = range
+                      .get("start")
+                      .and_then(|e| e.get("character"))
+                      .and_then(|c| c.as_f64())
+                    && let Some(end) = range
+                      .get("end")
+                      .and_then(|e| e.get("character"))
+                      .and_then(|c| c.as_f64())
+                  {
+                    points.push(DiagnosticData {
+                      message: message.to_string(),
+                      severity: severity as u32,
+                      line: line as f32 + 1.0,
+                      range: (start as f32, end as f32),
+                    });
+                  }
+                }
+              }
+
+              if editor.editor_state.open_file == path_str {
+                editor.editor_state.canvas.diagnostics = Some(points.clone());
+                editor.editor_state.canvas.redraw();
+              }
+
+              editor
+                .editor_state
+                .diagnostics
+                .insert(path_str.clone(), points);
             }
           }
         }
@@ -833,55 +961,11 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
         println!("VALUE: {:#?}", v);
       }
 
-      widget::container::visible_bounds("hover-container").map(Message::HoverMarkdownBounds)
+      widget::selector::find_by_id("hover-container")
+        .and_then(|f| Task::perform(async move { f.visible_bounds() }, |r| r))
+        .map(Message::HoverMarkdownBounds)
     }
 
-    // Message::HoverMarkdownBounds(bounds) => {
-    //   if let Some(b) = bounds
-    //     && let Some(hover) = &editor.editor_state.hover_data
-    //     && let Some(scroll) = editor.editor_state.scroll_offset
-    //   {
-    //     let line_h = LINE_HEIGHT_PX;
-    //     let gap = 3.0;
-    //     let ed = editor.editor_state.bounds;
-    //     let clamp = |v: f32| v.clamp(0.0, (ed.height - b.height).max(0.0));
-    //     let fits = |y: f32| y >= 0.0 && y + b.height <= ed.height;
-
-    //     let pos = hover.point
-    //       - Point {
-    //         x: scroll.x,
-    //         y: scroll.y,
-    //       };
-
-    //     let x = pos.x.clamp(0.0, (ed.width - b.width).max(0.0));
-    //     let line = (pos.y / line_h).floor().max(0.0);
-
-    //     let below = (line + 1.0) * line_h + gap;
-    //     let above = (line - 1.0).max(0.0) * line_h - gap;
-    //     let show_below = (ed.height - pos.y) >= b.height || pos.y < ed.height / 2.0;
-
-    //     let y = if show_below {
-    //       if fits(below) {
-    //         below
-    //       } else if fits(above) {
-    //         above
-    //       } else {
-    //         clamp(below)
-    //       }
-    //     } else {
-    //       if fits(above) {
-    //         above
-    //       } else if fits(below) {
-    //         below
-    //       } else {
-    //         clamp(above)
-    //       }
-    //     };
-
-    //     editor.editor_state.hover_markdown_point = Point::new(x, y);
-    //   }
-    //   Task::none()
-    // }
     Message::HoverMarkdownBounds(bounds) => {
       if let Some(b) = bounds
         && let Some(hover_data) = &editor.editor_state.hover_data
