@@ -1,6 +1,9 @@
 use crate::colors::Colors;
 use iced::{Background, Color, border::Radius, widget};
-use std::path::Path;
+use std::{
+  env,
+  path::{Path, PathBuf},
+};
 
 //FUNCTIONS
 pub fn border_radius(r: f32) -> Radius {
@@ -46,15 +49,34 @@ pub fn get_language_svg(ext: String) -> &'static str {
   }
 }
 
+pub fn get_path(p: String) -> PathBuf {
+  if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
+    return std::path::PathBuf::from(manifest_dir).join(p)
+  } else {
+    return std::env::current_exe()
+      .expect("Failed to get exe path")
+      .parent()
+      .expect("Failed to get parent dir")
+      .join(p)
+  };
+}
+
 pub fn svg(path: &str, size: f32) -> widget::Svg<'_> {
   let mut split = path.split("-");
   let svg_name = split.next().unwrap().replace(".svg", "");
 
-  let svg = widget::svg(iced::advanced::svg::Handle::from_path(Path::new(&format!(
-    "svg/{svg_name}.svg"
-  ))))
-  .width(size)
-  .height(size);
+  let svg_path = get_path(format!("svg/{svg_name}.svg"));
+
+  // let mut svg_path = get_exe_dir().join(format!("svg\\{svg_name}.svg"));
+  // if let Ok(manifest_dir) = env::var("CARGO_MANIFEST_DIR") {
+  //   svg_path = PathBuf::from(manifest_dir).join(format!("svg/{svg_name}.svg"));
+  // }
+
+  // println!("{:#?}", svg_path);
+
+  let svg = widget::svg(iced::advanced::svg::Handle::from_path(svg_path))
+    .width(size)
+    .height(size);
 
   if let Some(color) = split.next() {
     match color.replace(".svg", "").as_str() {

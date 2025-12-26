@@ -1,4 +1,4 @@
-use std::{borrow::Cow, fs, path::PathBuf, sync::Arc, time::Instant};
+use std::{borrow::Cow, fs, path::{Path, PathBuf}, sync::Arc, time::Instant};
 
 use frozen_term::local_terminal::{self, InputSequence};
 use iced::{
@@ -18,8 +18,10 @@ use crate::{
   HoverData, LINE_HEIGHT_PX, Panes, TabFile, TreeChild,
   engines::wrapper::{EditorMode, EngineMessage, EngineWrapper},
   extenders::TextEditor::{self, Content},
-  formatter, get_directory_tree, get_indent, lsp,
-  message::Message,
+  formatter, get_directory_tree, get_indent,
+  helper::get_path,
+  lsp,
+  message::Message, semantics::SemanticChunker,
 };
 
 pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
@@ -38,10 +40,14 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
         editor.editor_state.canvas.diagnostics = Some(diags.to_vec());
       }
 
+      let chunks = SemanticChunker::new().chunk_file(Path::new(&path), &content);
+      println!("CHUNKS: {:#?}", chunks);
+
       let mut file_content = String::new();
 
       if let Some(TreeChild::File { is_open, .. }) = editor.folder.tree.get_mut(&path) {
         editor.editor_state.open_file = path.clone();
+        editor.editor_state.last_open = path.clone();
         *is_open = true;
       }
 
@@ -50,6 +56,9 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
         .editor_state
         .canvas
         .reset_lines(editor.get_content_lines());
+
+      editor.editor_state.hover_data = None;
+      editor.editor_state.canvas.hover_data = None;
 
       editor.editor_state.canvas.redraw();
 
@@ -105,9 +114,6 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
     }
 
     Task::batch(vec![
-      iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus::<
-        Message,
-      >()),
       widget::selector::find_by_id("editor-container")
         .and_then(|f| Task::perform(async move { f.visible_bounds() }, |r| r))
         .map(Message::EditorBounds),
@@ -207,6 +213,16 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
       Task::none()
     }
 
+    Message::ToggleSearch() => {
+      println!("UNFOCUS");
+      iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus::<
+        Message,
+      >())
+      // return Task::batch([iced::advanced::widget::operate(
+      //   iced::advanced::widget::operation::focusable::unfocus::<Message>(),
+      // )]);
+    }
+
     Message::ToggleSettings() => {
       if editor.editor_state.file_open {
         editor.editor_state.file_open = false;
@@ -215,6 +231,9 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
       }
 
       editor.settings.is_open = !editor.settings.is_open;
+      if editor.settings.is_open {
+        editor.extensions.is_open = false;
+      }
 
       Task::none()
     }
@@ -256,6 +275,20 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
       Task::none()
     }
 
+    Message::UninstallExtension(id) => {
+      let extensions_dir = get_path(String::from("extensions"));
+      let file_path = extensions_dir.join(format!("{}.wasm", id));
+
+      editor.extensions.installed.remove(&id);
+
+      Task::perform(
+        async move {
+          return tokio::fs::remove_file(file_path).await;
+        },
+        |_| Message::None(),
+      )
+    }
+
     Message::InstallExtension(id) => {
       let Some(ext) = editor
         .extensions
@@ -276,7 +309,16 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
             .map_err(|e| e.to_string())?;
 
           let wasm_bytes = response.bytes().await.map_err(|e| e.to_string())?;
-          let extensions_dir = std::path::PathBuf::from("./extensions");
+
+          let extensions_dir = if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
+            std::path::PathBuf::from(manifest_dir).join("extensions")
+          } else {
+            std::env::current_exe()
+              .expect("Failed to get exe path")
+              .parent()
+              .expect("Failed to get parent dir")
+              .join("extensions")
+          };
 
           tokio::fs::create_dir_all(&extensions_dir)
             .await
@@ -312,6 +354,13 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
       Task::none()
     }
 
+    Message::InstalledExtensionList(list) => {
+      println!("INSTALLED EXTENSIONS: {:#?}", list);
+      editor.extensions.installed = list;
+
+      Task::none()
+    }
+
     Message::ToggleExtensions() => {
       if editor.editor_state.file_open {
         editor.editor_state.file_open = false;
@@ -324,6 +373,8 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
         Task::none()
       } else {
         editor.extensions.is_open = true;
+        editor.settings.is_open = false;
+
         Task::perform(
           async {
             let url = "https://raw.githubusercontent.com/Sinista121/corrode-extensions/main/extension_registry.json";
@@ -346,7 +397,10 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
       Task::none()
     }
 
-    Message::CloseWindow() => iced::window::close(editor.window_id),
+    Message::CloseWindow() => {
+      println!("Editor id {}", editor.window_id);
+      iced::window::close(editor.window_id)
+    }
 
     Message::SetDirectoryHovered(state) => {
       editor.directory_hovered = state;
@@ -672,6 +726,7 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
     Message::OpenFolder(path) => {
       if let Some(TreeChild::Dir { is_open, .. }) = editor.folder.tree.get_mut(&path) {
         *is_open = !*is_open;
+        editor.editor_state.last_open = path.clone();
         editor.editor_state.creation_state.folder = path;
       }
 

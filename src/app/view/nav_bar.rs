@@ -63,10 +63,14 @@ pub fn nav_bar(editor: &Editor) -> Element<'_, Message> {
             }
           })
         ),
-        nav_component("Search", "magnify-white.svg", Message::None()),
+        nav_component("Search", "magnify-white.svg", Message::ToggleSearch()),
         nav_component("Terminal", "terminal-white.svg", Message::ToggleTerminal()),
         nav_component("Settings", "cog-white.svg", Message::ToggleSettings()),
-        nav_component("Extensions", "puzzle-white.svg", Message::ToggleExtensions()),
+        nav_component(
+          "Extensions",
+          "puzzle-white.svg",
+          Message::ToggleExtensions()
+        ),
       ]
       .align_y(Vertical::Center)
       .spacing(10)

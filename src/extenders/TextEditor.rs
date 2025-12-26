@@ -149,6 +149,7 @@ where
   blink: bool,
   is_modal: bool,
   engine: &'a Option<EngineWrapper>,
+  focused: bool,
 }
 
 impl<'a, Message, Theme, Renderer> TextEditor<'a, highlighter::PlainText, Message, Theme, Renderer>
@@ -161,6 +162,7 @@ where
     content: &'a Content<Renderer>,
     engine: &'a Option<EngineWrapper>,
     is_modal: bool,
+    focused: bool,
   ) -> Self {
     Self {
       content,
@@ -184,8 +186,9 @@ where
       highlighter_format: |_highlight, _theme| highlighter::Format::default(),
       last_status: None,
       blink: true,
-      is_modal: is_modal,
-      engine: engine,
+      is_modal,
+      engine,
+      focused,
     }
   }
 }
@@ -340,6 +343,7 @@ where
       blink: self.blink,
       is_modal: self.is_modal,
       engine: self.engine,
+      focused: self.focused,
     }
   }
 
@@ -1074,7 +1078,9 @@ where
       });
     }
 
-    if let Some(focus) = state.focus.as_ref() {
+    if let Some(focus) = state.focus.as_ref()
+      && self.focused
+    {
       match internal.editor.cursor() {
         Cursor::Caret(position) if focus.is_cursor_visible() => {
           let cursor_size = Size::new(
@@ -1224,7 +1230,9 @@ where
     _renderer: &Renderer,
     operation: &mut dyn widget::Operation,
   ) {
+    println!("OPERATE 1");
     let state = tree.state.downcast_mut::<State<Highlighter>>();
+    println!("OPERATE 2");
 
     operation.focusable(None, layout.bounds(), state);
   }
@@ -1438,7 +1446,7 @@ impl<Message> Update<Message> {
         }
         mouse::Event::ButtonReleased(mouse::Button::Right) => Some(Update::Release),
         mouse::Event::ButtonReleased(mouse::Button::Left) => Some(Update::Release),
-        mouse::Event::CursorMoved { position } => match state.drag_click {
+        mouse::Event::CursorMoved { .. } => match state.drag_click {
           Some(Kind::Single) => {
             let cursor_position =
               cursor.position_in(bounds)? - Vector::new(padding.top, padding.left);

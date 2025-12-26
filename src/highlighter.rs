@@ -6,17 +6,20 @@ use tree_sitter_highlight::{
 };
 
 use tree_sitter_javascript::{
-  HIGHLIGHT_QUERY as JS_HQ, JSX_HIGHLIGHT_QUERY as JSX_HQ, LANGUAGE as JS_LANG,
+  HIGHLIGHT_QUERY as JS_HQ, INJECTIONS_QUERY as JS_INJ, JSX_HIGHLIGHT_QUERY as JSX_HQ,
+  LANGUAGE as JS_LANG,
 };
 use tree_sitter_python::{HIGHLIGHTS_QUERY as PY_HQ, LANGUAGE as PY_LANG};
-use tree_sitter_rust::{HIGHLIGHTS_QUERY as RUST_HQ, LANGUAGE as RUST_LANG};
+use tree_sitter_rust::{
+  HIGHLIGHTS_QUERY as RUST_HQ, INJECTIONS_QUERY as RUST_INJ, LANGUAGE as RUST_LANG,
+};
 // use tree_sitter_typescript::{
 //   HIGHLIGHTS_QUERY as TS_HQ, LANGUAGE_TSX as TSX_LANG, LANGUAGE_TYPESCRIPT as TS_LANG,
 // };
 
 use crate::colors::Colors;
 
-const HIGHLIGHT_RULES: [(&str, Colors); 27] = [
+const HIGHLIGHT_RULES: [(&str, Colors); 29] = [
   ("keyword", Colors::Purple),
   ("function", Colors::Blue),
   ("string", Colors::Green),
@@ -24,7 +27,7 @@ const HIGHLIGHT_RULES: [(&str, Colors); 27] = [
   ("number", Colors::Orange),
   ("type", Colors::Yellow),
   ("operator", Colors::Cyan),
-  // ("variable", Colors::Red),
+  ("variable", Colors::Red),
   ("module", Colors::Blue),
   ("constant", Colors::Yellow),
   ("property", Colors::Red),
@@ -44,7 +47,8 @@ const HIGHLIGHT_RULES: [(&str, Colors); 27] = [
   ("function.call", Colors::Purple),
   ("variable.builtin", Colors::Yellow),
   ("mutable", Colors::Orange),
-  ("escape", Colors::Cyan),
+  ("string.special", Colors::Yellow),
+  ("format_specifier", Colors::Yellow),
 ];
 
 fn highlight_names() -> Vec<&'static str> {
@@ -79,10 +83,11 @@ struct LanguageData {
 
 impl Highlighter {
   pub fn new() -> Self {
-    let mut config = HighlightConfiguration::new(RUST_LANG.into(), "rs", RUST_HQ, "", "").unwrap();
+    let mut config =
+      HighlightConfiguration::new(RUST_LANG.into(), "rs", RUST_HQ, RUST_INJ, "").unwrap();
     config.configure(&highlight_names());
 
-    println!("HIGHLIGHTS: \n{}", RUST_HQ);
+    // println!("HIGHLIGHTS: \n{}", RUST_HQ);
 
     Self {
       configs: HashMap::new(),
@@ -99,18 +104,19 @@ impl Highlighter {
 
   fn get_config(&mut self, extension: &str) -> &mut LanguageData {
     if !self.configs.contains_key(extension) {
-      let (language, highlights) = match extension {
-        "rs" | "rust" => (RUST_LANG, RUST_HQ),
-        "js" | "javascript" => (JS_LANG, JS_HQ),
-        "jsx" => (JS_LANG, JSX_HQ),
-        "py" | "python" => (PY_LANG, PY_HQ),
-        "ts" | "typescript" => (JS_LANG, JS_HQ),
-        "tsx" => (JS_LANG, JS_HQ),
-        _ => (JS_LANG, JS_HQ),
+      let (language, highlights, injections) = match extension {
+        "rs" | "rust" => (RUST_LANG, RUST_HQ, RUST_INJ),
+        "js" | "javascript" => (JS_LANG, JS_HQ, JS_INJ),
+        "jsx" => (JS_LANG, JSX_HQ, JS_INJ),
+        "py" | "python" => (PY_LANG, PY_HQ, ""),
+        "ts" | "typescript" => (JS_LANG, JS_HQ, JS_INJ),
+        "tsx" => (JS_LANG, JS_HQ, JS_INJ),
+        _ => (RUST_LANG, RUST_HQ, RUST_INJ),
       };
 
       let mut config =
-        HighlightConfiguration::new(language.into(), extension, highlights, "", "").unwrap();
+        HighlightConfiguration::new(language.into(), extension, highlights, injections, "")
+          .unwrap();
 
       config.configure(&highlight_names());
 

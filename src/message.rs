@@ -1,4 +1,4 @@
-use std::{collections::HashMap, path::PathBuf, time::Instant};
+use std::{collections::{HashMap, HashSet}, path::PathBuf, time::Instant};
 
 use crate::{ExtensionData, Folder, SettingsCategory, TreeChild, extenders::TextEditor::Action, lsp::LspServer};
 use frozen_term::local_terminal;
@@ -22,6 +22,7 @@ pub enum Message {
   EditorBounds(Option<iced::Rectangle>),
   ResizePanes(pane_grid::ResizeEvent),
   ToggleTerminal(),
+  ToggleSearch(),
   Event(Event),
   Terminal(local_terminal::Message),
   SetWindowId(Id),
@@ -44,6 +45,8 @@ pub enum Message {
   ToggleExtensions(),
   ExtensionList(Vec<ExtensionData>),
   InstallExtension(String),
+  UninstallExtension(String),
+  InstalledExtensionList(HashSet<String>), 
   ExtensionIconLoaded(String, Result<iced::widget::image::Handle, String>),
   ExtensionInstalled(String, Result<(), String>),
   ActivateTab(String),

@@ -48,7 +48,7 @@ pub fn editor_stack(editor: &Editor) -> Element<'_, Message> {
               }
             }
 
-            text_editor(&editor.content, &editor.editor_state.engine, is_modal)
+            text_editor(&editor.content, &editor.editor_state.engine, is_modal, editor.editor_state.focused != -1)
               .line_height(LINE_HEIGHT)
               .font(CODE_FONT)
               .size(EDITOR_FONT_SIZE)
@@ -77,7 +77,7 @@ pub fn editor_stack(editor: &Editor) -> Element<'_, Message> {
               .highlight_with::<extenders::Highlighter::CustomHighlighter>(
                 extenders::Highlighter::CustomSettings {
                   token: editor.editor_state.open_file_extension.clone(),
-                  file: editor.editor_state.open_file.clone(),
+                  file_path: editor.editor_state.open_file.clone(),
                   col: editor.editor_state.col as usize,
                   line: editor.editor_state.focused as usize,
                   is_modal: is_modal,

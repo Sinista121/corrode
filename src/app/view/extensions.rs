@@ -65,7 +65,15 @@ pub fn extensions(editor: &Editor) -> Container<'_, Message> {
           widget::space::horizontal(),
           {
             if editor.extensions.installed.contains(&ext.id) {
-              button(widget::text("Installed").size(14))
+              button(
+                widget::row![
+                  widget::text("Uninstall").size(14),
+                  helper::svg("trash-white.svg", 20.0),
+                ]
+                .spacing(5)
+                .align_y(Vertical::Center),
+              )
+              .on_press(Message::UninstallExtension(ext.id.clone()))
             } else if editor.extensions.installing_queue.contains(&ext.id) {
               button(widget::text("Installing").size(14))
             } else {
@@ -77,9 +85,9 @@ pub fn extensions(editor: &Editor) -> Container<'_, Message> {
                 .spacing(5)
                 .align_y(Vertical::Center),
               )
+              .on_press(Message::InstallExtension(ext.id.clone()))
             }
           }
-          .on_press(Message::InstallExtension(ext.id.clone()))
           .style(|_, status: widget::button::Status| {
             match status {
               widget::button::Status::Hovered => {

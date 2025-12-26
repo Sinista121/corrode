@@ -8,17 +8,10 @@ use iced::{
 use std::path::Path;
 
 use crate::{
-  EDITOR_FONT_SIZE,
-  Editor,
-  Panes,
-
-  //view components
+  EDITOR_FONT_SIZE, Editor, Panes,
   app::view::{directory::directory, editor_pane::editor_pane, nav_bar::nav_bar},
-
-  border,
-  button_style,
-  container_style,
-  helper::{self, background_color, border_radius, line},
+  border, button_style,
+  container_style, helper::{self, background_color, border_radius, line},
   message::Message,
 };
 

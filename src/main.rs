@@ -32,6 +32,7 @@ use crate::app::update::update;
 use crate::app::view::view;
 use crate::engines::wrapper::EngineWrapper;
 use crate::extenders::TextEditor;
+use crate::helper::get_path;
 use crate::highlighter::Highlighter;
 use crate::lsp::LspServer;
 use crate::message::Message;
@@ -68,6 +69,8 @@ pub use iced_runtime as runtime;
 #[macro_use]
 mod helper;
 use colors::Colors;
+
+mod semantics;
 
 mod extenders;
 mod components {
@@ -225,6 +228,7 @@ struct EditorState {
   focused: i32,
   col: i32,
   open_file: String,
+  last_open: String,
   context_menu: Option<Point>,
   scroll_offset: Option<AbsoluteOffset>,
   scrollable_offset: f32,
@@ -263,6 +267,7 @@ impl EditorState {
       focused: -1,
       col: -1,
       open_file: String::new(),
+      last_open: String::new(),
       context_menu: None,
       scroll_offset: Some(AbsoluteOffset { x: 0.0, y: 0.0 }),
       canvas: EditorCanvas::new(),
@@ -624,7 +629,7 @@ async fn get_directory_tree(folder_path: &PathBuf) -> HashMap<String, TreeChild>
   tree
 }
 
-async fn load_extensions() {
+async fn load_extensions() -> HashSet<String> {
   let engine = Engine::default();
   let mut linker = Linker::new(&engine);
 
@@ -684,11 +689,52 @@ async fn load_extensions() {
     )
     .unwrap();
 
-  let mut paths = fs::read_dir("extensions").await.unwrap();
+  pub struct LspLaunchConfig {
+    pub language_ptr: *const u8,
+    pub language_len: usize,
+  }
+
+  //host_start_lsp
+  linker
+    .func_wrap(
+      "env",
+      "host_start_lsp",
+      |mut caller: Caller<'_, ()>, config_ptr: i32| {
+        let mem = caller.get_export("memory").unwrap().into_memory().unwrap();
+
+        let mut raw = [0u8; std::mem::size_of::<LspLaunchConfig>()];
+        mem.read(&caller, config_ptr as usize, &mut raw).unwrap();
+
+        let config: LspLaunchConfig = unsafe { std::ptr::read(raw.as_ptr() as *const _) };
+        let mut buf = vec![0u8; config.language_len];
+
+        match mem.read(&caller, config.language_ptr as usize, &mut buf) {
+          Ok(_) => {
+            let language = String::from_utf8_lossy(&buf);
+            let id = 1;
+
+            println!("🚀 Started LSP `{}` (id = {})", language, id);
+            return Ok(());
+          }
+          Err(e) => {
+            println!("Failed to read WASM memory: {:?}", e);
+            return Ok(());
+          }
+        }
+      },
+    )
+    .unwrap();
+
+  let extensions_dir = get_path(String::from("extensions"));
+  let mut paths = fs::read_dir(&extensions_dir).await.unwrap();
+  let mut installed_extensions = HashSet::new();
+
   while let Some(entry) = paths.next_entry().await.expect("Next Extension fail.") {
     let path = entry.path();
     if path.extension().and_then(|s| s.to_str()) == Some("wasm") {
       println!("📦 Loading extension: {}", path.display());
+
+      installed_extensions.insert(entry.file_name().into_string().unwrap().replace(".wasm", ""));
 
       let module = Module::from_file(&engine, &path).unwrap();
       let mut store = wasmtime::Store::new(&engine, ());
@@ -702,6 +748,8 @@ async fn load_extensions() {
       }
     }
   }
+
+  installed_extensions
 }
 
 impl Editor {
@@ -764,11 +812,11 @@ impl Editor {
       },
       Task::batch(vec![
         Task::perform(
-          async {
+          async move {
             println!("[Extensions]: Initializing..");
-            load_extensions().await;
+            return load_extensions().await;
           },
-          |_| Message::None(),
+          |ext| Message::InstalledExtensionList(ext),
         ),
         task.map(Message::Terminal),
         iced::window::latest()
@@ -839,9 +887,46 @@ impl Editor {
 }
 
 fn main() -> iced::Result {
-  let img = image::open("logo.png")
-    .expect("Failed to open image")
-    .to_rgba8();
+  let log_path = std::env::current_exe()
+    .ok()
+    .and_then(|p| p.parent().map(|p| p.join("startup.log")))
+    .unwrap_or_else(|| std::path::PathBuf::from("startup.log"));
+
+  let mut log = std::fs::File::create(&log_path).unwrap();
+  use std::io::Write;
+
+  writeln!(log, "=== APP STARTED ===").unwrap();
+  writeln!(log, "Exe: {:?}", std::env::current_exe()).unwrap();
+  writeln!(log, "Initializing app...").unwrap();
+
+  log.flush().unwrap();
+
+  let exe_dir = std::env::current_exe()
+    .unwrap()
+    .parent()
+    .unwrap()
+    .to_path_buf();
+
+  let logo_path = if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
+    std::path::PathBuf::from(manifest_dir).join("logo.png")
+  } else {
+    exe_dir.join("logo.png")
+  };
+
+  let img = match image::open(&logo_path) {
+    Ok(img) => {
+      writeln!(log, "Logo loaded successfully!").unwrap();
+      log.flush().unwrap();
+      img.to_rgba8()
+    }
+    Err(e) => {
+      writeln!(log, "Failed to load logo: {:?}", e).unwrap();
+      log.flush().unwrap();
+      panic!("Cannot load logo");
+    }
+  };
+
+  log.flush().unwrap();
 
   let app = iced::application(Editor::new, Editor::update, Editor::view)
     .title(Editor::title)
