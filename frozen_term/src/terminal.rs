@@ -466,8 +466,8 @@ where
       iced::Event::Window(iced::window::Event::RedrawRequested(now)) => {
         let state = state.state.downcast_mut::<State<Renderer>>();
 
-        let widget_width = layout.bounds().width - self.term.style.padding.horizontal();
-        let widget_height = layout.bounds().height - self.term.style.padding.vertical();
+        let widget_width = layout.bounds().width - self.term.style.padding.left;
+        let widget_height = layout.bounds().height - self.term.style.padding.top;
 
         // check if id has changed
         let id_changed = state
@@ -692,8 +692,7 @@ where
           for bounds in &regions {
             let position = bounds.position() - Vector::new(span.padding.left, span.padding.top);
 
-            let size =
-              bounds.size() + Size::new(span.padding.horizontal(), span.padding.vertical());
+            let size = bounds.size() + Size::new(span.padding.left, span.padding.top);
 
             let position = position + translation + iced::Vector::new(0.0, y_offset);
             let bounds = Rectangle::new(position, size);
@@ -853,8 +852,10 @@ impl<'a> TerminalWidget<'a> {
           align_y: iced::alignment::Vertical::Top,
           shaping: text::Shaping::Advanced,
           wrapping: text::Wrapping::None,
+          hint_factor: None,
         },
-        base_cursor_position + translation + iced::Vector::new(padding, padding) - iced::Vector::new(0.5, 2.0),
+        base_cursor_position + translation + iced::Vector::new(padding, padding)
+          - iced::Vector::new(0.5, 2.0),
         Color::BLACK,
         cursor_bounds,
       );

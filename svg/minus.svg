@@ -1,16 +1,6 @@
-<?xml version="1.0" standalone="no"?>
-<svg xmlns:xlink="http://www.w3.org/1999/xlink" fill="#000000" width="26" height="26" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-
-<g data-name="Layer 2">
-
-<g data-name="minus">
-
-<rect width="24" height="24" transform="rotate(180 12 12)" opacity="0"/>
-
-<path d="M19 13H5a1 1 0 0 1 0-2h14a1 1 0 0 1 0 2z"/>
-
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20px" height="20px" viewBox="0 0 20 20" version="1.1">
+<g id="surface1">
+<path style=" stroke:none;fill-rule:nonzero;fill:rgb(0%,0%,0%);fill-opacity:1;" d="M 15.832031 10.832031 L 4.167969 10.832031 C 3.707031 10.832031 3.332031 10.460938 3.332031 10 C 3.332031 9.539062 3.707031 9.167969 4.167969 9.167969 L 15.832031 9.167969 C 16.292969 9.167969 16.667969 9.539062 16.667969 10 C 16.667969 10.460938 16.292969 10.832031 15.832031 10.832031 Z M 15.832031 10.832031 "/>
 </g>
-
-</g>
-
 </svg>

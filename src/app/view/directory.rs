@@ -8,10 +8,10 @@ use iced::{
 };
 
 use crate::{
-  EDITOR_ROW_HEIGHT, Editor, TreeChild, border, button_style,
+  EDITOR_ROW_HEIGHT, EMOJI_FONT, Editor, TreeChild, border, button_style,
   colors::Colors,
   container_style,
-  helper::{self, background_color, border_radius, get_language_svg, line},
+  helper::{self, background_color, border_radius, get_language_emoji, get_language_svg, line},
   message::Message,
   padding,
 };
@@ -22,7 +22,7 @@ pub fn directory(editor: &Editor) -> Element<'_, Message> {
 
   if tree_length > 0 {
     fn tree_child<'a>(
-      t: &'a str,
+      t: &str,
       tree: &'a HashMap<String, TreeChild>,
       path: &'a PathBuf,
       current_column: widget::Column<'a, Message>,
@@ -31,124 +31,117 @@ pub fn directory(editor: &Editor) -> Element<'_, Message> {
       paths: Vec<String>,
       is_hovered: bool,
       editor: &'a Editor,
-      is_parent_open: bool,
     ) -> widget::Column<'a, Message> {
       if let Some(name) = path.file_name().and_then(|f| f.to_str()) {
         let ext = name.split(".").last().unwrap().to_string();
         let child_path = path.to_str().unwrap().to_string();
-        let cpath = child_path.clone();
 
         let diagnostics = editor.editor_state.diagnostics.get(&child_path);
         // let creation_state = editor.editor_state.creation_state.clone();
 
-        let child_button_content = widget::row![
-          helper::svg(
-            if t == "folder" {
-              if is_open == false {
-                "folder-white.svg"
-              } else {
-                "folder_open-white.svg"
-              }
-            } else {
-              get_language_svg(ext)
-            },
-            20.0
-          ),
-          if let Some(diag) = diagnostics
-            && let Some(diag_count) = diagnostics.as_ref().and_then(|diag| Some(
-              diag
-                .iter()
-                .filter(|d| d.severity < 3)
-                .collect::<Vec<_>>()
-                .len()
-            ))
-            && diag_count > 0
-          {
-            widget::row![
-              widget::text!("{}", name).style(|_| {
-                widget::text::Style {
-                  color: Some(
-                    if diag.iter().any(|d| d.severity == 2) {
-                      Colors::Orange
-                    } else {
-                      Colors::Red
-                    }
-                    .get_color(),
-                  ),
-                }
-              }),
-              widget::space::horizontal(),
-              widget::row![
-                widget::text!("{}", diag_count).size(16.0).style(|_| {
-                  widget::text::Style {
-                    color: Some(
-                      if diag.iter().any(|d| d.severity == 2) {
-                        Colors::Orange
-                      } else {
-                        Colors::Red
-                      }
-                      .get_color(),
-                    ),
-                  }
-                }),
-                helper::svg(
-                  if diag.iter().any(|d| d.severity == 2) {
-                    "alert-orange.svg"
-                  } else {
-                    "alert-red.svg"
-                  },
-                  18.0
-                ),
-              ]
-              .spacing(4)
-              .align_y(Vertical::Center)
-            ]
-          } else {
-            widget::row![widget::text!("{}", name)]
-          }
-        ]
-        .spacing(10)
-        .align_y(Vertical::Center)
-        .padding(padding!(top = 5.0, bottom = 5.0));
+        let emoji = get_language_emoji(ext);
 
         let mut child_col = widget::column![
-          widget::mouse_area(widget::container(widget::column![
-            if editor.editor_state.last_open == child_path {
-              widget::container(line("horizontal", 0.8))
-            } else {
-              widget::container(line("horizontal", 0.0))
-            },
-            widget::button(if is_parent_open {
-              widget::row![line("vertical", 1.0), child_button_content]
-                .width(Length::Shrink)
-                .height(Length::Shrink)
-                .spacing(10)
-                .padding(padding!(left = 10.0))
-            } else {
-              widget::row![child_button_content]
-            })
-            .padding(padding!(left = 10.0, right = 20.0))
+          widget::mouse_area(widget::container(
+            widget::button(
+              widget::row![
+                if t == "folder" {
+                  widget::container(helper::svg(
+                    if is_open == false {
+                      "folder-white.svg"
+                    } else {
+                      "folder_open-white.svg"
+                    },
+                    20.0,
+                  ))
+                } else if emoji == "NONE" {
+                  widget::container(helper::svg("file-white.svg", 20.0))
+                } else {
+                  widget::container(widget::text!("{}", emoji).font(EMOJI_FONT).size(20))
+                },
+                // helper::svg(
+                //   if t == "folder" {
+                //     if is_open == false {
+                //       "folder-white.svg"
+                //     } else {
+                //       "folder_open-white.svg"
+                //     }
+                //   } else {
+                //     get_language_svg(ext)
+                //   },
+                //   20.0
+                // ),
+                if let Some(diag) = diagnostics
+                  && let Some(diag_count) = diagnostics.as_ref().and_then(|diag| Some(
+                    diag
+                      .iter()
+                      .filter(|d| d.severity < 3)
+                      .collect::<Vec<_>>()
+                      .len()
+                  ))
+                  && diag_count > 0
+                {
+                  widget::row![
+                    widget::text!("{}", name).style(|_| {
+                      widget::text::Style {
+                        color: Some(
+                          if diag.iter().any(|d| d.severity == 2) {
+                            Colors::Orange
+                          } else {
+                            Colors::Red
+                          }
+                          .get_color(),
+                        ),
+                      }
+                    }),
+                    widget::space::horizontal(),
+                    widget::row![
+                      widget::text!("{}", diag_count).size(16.0).style(|_| {
+                        widget::text::Style {
+                          color: Some(
+                            if diag.iter().any(|d| d.severity == 2) {
+                              Colors::Orange
+                            } else {
+                              Colors::Red
+                            }
+                            .get_color(),
+                          ),
+                        }
+                      }),
+                      helper::svg(
+                        if diag.iter().any(|d| d.severity == 2) {
+                          "alert-orange.svg"
+                        } else {
+                          "alert-red.svg"
+                        },
+                        18.0
+                      ),
+                    ]
+                    .spacing(4)
+                    .align_y(Vertical::Center)
+                  ]
+                } else {
+                  widget::row![widget::text!("{}", name)]
+                }
+              ]
+              .spacing(10)
+              .align_y(Vertical::Center)
+            )
+            .padding(padding!(top = 5.0, bottom = 5.0, left = 10.0, right = 20.0))
             .width(Length::Fill)
             .style(move |_: &Theme, status| match status {
               widget::button::Status::Hovered => {
                 button_style!(background = background_color(Colors::Scroller.get_color()))
               }
               _ => {
-                if editor.editor_state.last_open == cpath {
+                if is_open == true || is_hovered {
                   button_style!(background = background_color(Colors::Scroller.get_color()))
-                } else if is_hovered {
-                  button_style!(background = background_color(Colors::Surface.get_color()))
                 } else {
                   button_style!()
                 }
               }
-            }),
-            if editor.editor_state.last_open == child_path {
-              widget::container(line("horizontal", 0.8))
-            } else {
-              widget::container(line("horizontal", 0.0))
-            }
-          ]))
+            })
+          ))
           .on_enter(Message::TreeItemHover(child_path.clone(), true))
           .on_exit(Message::TreeItemHover(child_path.clone(), false))
           .interaction(if editor.editor_state.dragging {
@@ -165,17 +158,17 @@ pub fn directory(editor: &Editor) -> Element<'_, Message> {
           child_col = child_col.push(
             widget::container(
               widget::row![
-                // line("vertical", 1.5),
+                line("vertical", 1.5),
                 widget::container(get_dir(
                   path.to_str().unwrap().to_string(),
                   paths.to_vec(),
                   tree,
-                  editor,
-                  true
+                  editor
                 ))
               ]
               .height(Length::Shrink),
-            ), //.padding(padding!(left = 15.0)),
+            )
+            .padding(padding!(left = 10.0, top = 2.0)),
           );
         }
 
@@ -190,7 +183,6 @@ pub fn directory(editor: &Editor) -> Element<'_, Message> {
       paths: Vec<String>,
       tree: &'a HashMap<String, TreeChild>,
       editor: &'a Editor,
-      is_dir_open: bool,
     ) -> widget::Column<'a, Message> {
       let mut dirs: Vec<&TreeChild> = vec![];
       let mut files: Vec<&TreeChild> = vec![];
@@ -295,7 +287,6 @@ pub fn directory(editor: &Editor) -> Element<'_, Message> {
                 children.to_vec(),
                 *is_hovered,
                 editor,
-                is_dir_open,
               );
             }
           }
@@ -322,13 +313,12 @@ pub fn directory(editor: &Editor) -> Element<'_, Message> {
               vec![],
               *is_hovered,
               editor,
-              is_dir_open,
             );
           }
         }
       }
 
-      column
+      column.spacing(2)
     }
 
     let mut tree_paths = vec![];
@@ -353,7 +343,6 @@ pub fn directory(editor: &Editor) -> Element<'_, Message> {
       tree_paths,
       &editor.folder.tree,
       editor,
-      false,
     );
   } else {
     tree_column = tree_column.push(
@@ -436,38 +425,40 @@ pub fn directory(editor: &Editor) -> Element<'_, Message> {
     },
     widget::mouse_area(
       widget::container(
-        widget::scrollable(widget::container(tree_column).padding(padding!(bottom = 20.0)))
-          .direction(Direction::Vertical(
-            widget::scrollable::Scrollbar::default()
-              .width(iced::Pixels(15.0))
-              .scroller_width(iced::Pixels(15.0)),
-          ))
-          .style(|_, _| widget::scrollable::Style {
-            container: container_style!(),
-            gap: None,
-            horizontal_rail: widget::scrollable::Rail {
-              background: Some(iced::Background::Color(Colors::Default.get_color())),
+        widget::scrollable(
+          widget::container(tree_column.spacing(2)).padding(padding!(bottom = 20.0))
+        )
+        .direction(Direction::Vertical(
+          widget::scrollable::Scrollbar::default()
+            .width(iced::Pixels(15.0))
+            .scroller_width(iced::Pixels(15.0)),
+        ))
+        .style(|_, _| widget::scrollable::Style {
+          container: container_style!(),
+          gap: None,
+          horizontal_rail: widget::scrollable::Rail {
+            background: Some(iced::Background::Color(Colors::Default.get_color())),
+            border: border!(),
+            scroller: widget::scrollable::Scroller {
               border: border!(),
-              scroller: widget::scrollable::Scroller {
-                border: border!(),
-                color: Colors::Scroller.get_color(),
+              color: Colors::Scroller.get_color(),
+            },
+          },
+          vertical_rail: widget::scrollable::Rail {
+            background: Some(iced::Background::Color(Colors::Default.get_color())),
+            border: border!(),
+            scroller: widget::scrollable::Scroller {
+              border: border!(),
+              color: {
+                if editor.directory_hovered {
+                  Colors::Scroller.get_color()
+                } else {
+                  Colors::Default.get_color()
+                }
               },
             },
-            vertical_rail: widget::scrollable::Rail {
-              background: Some(iced::Background::Color(Colors::Default.get_color())),
-              border: border!(),
-              scroller: widget::scrollable::Scroller {
-                border: border!(),
-                color: {
-                  if editor.directory_hovered {
-                    Colors::Scroller.get_color()
-                  } else {
-                    Colors::Default.get_color()
-                  }
-                },
-              },
-            },
-          })
+          },
+        })
       )
       .width(Length::Fill)
       .height(Length::Fill)

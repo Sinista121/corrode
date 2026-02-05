@@ -20,10 +20,10 @@ long-description = """A fast and simple code editor made using rust and the Iced
 icons = ["logo.ico"]
 resources = [
     { src = "svg/*.svg", target = "svg/" },
-    { src =  "extensions/*", target = "extensions/" },
-    { src = "logo.png", target= "logo.png" },
-    { src = "logo-test.png", target= "logo-test.png" },
-    { src = "logo.ico", target= "logo.ico" }
+    { src = "extensions/*", target = "extensions/" },
+    { src = "logo.png", target = "logo.png" },
+    { src = "logo-test.png", target = "logo-test.png" },
+    { src = "logo.ico", target = "logo.ico" },
 ]
 
 [package.metadata.packager.windows]
@@ -36,7 +36,7 @@ minimum-system-version = "10.13"
 [dependencies]
 ansi-parser = "0.9.1"
 async-recursion = "1.1.1"
-iced = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev", default-features = false, features = [
+iced = { git = "https://github.com/iced-rs/iced", branch = "master", default-features = false, features = [
     "svg",
     "advanced",
     "web-colors",
@@ -47,8 +47,8 @@ iced = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev", defaul
     "markdown",
     "selector",
 ] }
-iced_runtime = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev" }
-iced_core = { git = "https://github.com/iced-rs/iced", version = "0.14.0-dev", default-features = false }
+iced_runtime = { git = "https://github.com/iced-rs/iced", branch = "master" }
+iced_core = { git = "https://github.com/iced-rs/iced", branch = "master", default-features = false }
 windows-sys = { version = "0.52", features = ["Win32_Graphics_Dwm"] }
 frozen_term = { path = "frozen_term", features = ["local-terminal"] }
 regex = "1.11.1"
@@ -70,6 +70,7 @@ tokio-stream = { version = "0.1.17", features = ["sync"] }
 url = "2.5.7"
 reqwest = { version = "0.12.24", features = ["json"] }
 serde = { version = "1.0", features = ["derive"] }
+corrode_abi = { path = "corrode_abi" }
 
 
 [build-dependencies]
@@ -81,7 +82,7 @@ incremental = true
 codegen-units = 16
 
 [profile.release]
-opt-level = 1     
-lto = false       
+opt-level = 1
+lto = false
 codegen-units = 256
-incremental = true  
+incremental = true

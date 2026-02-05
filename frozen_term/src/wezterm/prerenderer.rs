@@ -172,6 +172,7 @@ where
             align_y: iced::alignment::Vertical::Top,
             shaping: text::Shaping::Auto,
             wrapping: iced::widget::text::Wrapping::None,
+            hint_factor: None
           };
           let paragraph = iced::advanced::text::Paragraph::with_spans(text);
           Some((paragraph, spans))

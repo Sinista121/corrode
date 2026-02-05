@@ -48,49 +48,54 @@ pub fn editor_stack(editor: &Editor) -> Element<'_, Message> {
               }
             }
 
-            text_editor(&editor.content, &editor.editor_state.engine, is_modal, editor.editor_state.focused != -1)
-              .line_height(LINE_HEIGHT)
-              .font(CODE_FONT)
-              .size(EDITOR_FONT_SIZE)
-              .wrapping(iced::advanced::text::Wrapping::None)
-              .set_bound(maxy_len != 0.0)
-              .width(if min_len > max_len { min_len } else { max_len })
-              .min_height(editor.editor_state.bounds.height)
-              .padding(padding!(bottom = 0.1))
-              .style(
-                move |_, status: extenders::TextEditor::Status| match status {
-                  _ => extenders::TextEditor::Style {
-                    background: iced::Background::Color(Colors::get_color(Colors::Default)),
-                    border: border!(),
-                    placeholder: Color::from_rgba(1.0, 1.0, 1.0, 0.8),
-                    value: Colors::White.get_color(),
-                    selection: Color::from_rgba(1.0, 1.0, 1.0, 0.1),
-                    cursor: if is_normal_mode {
-                      Color::from_rgba(0.95, 0.95, 0.95, 0.85)
-                    } else {
-                      Color::from_rgba(0.8, 0.8, 0.8, 1.0)
-                    },
-                    cursor_width: if is_normal_mode { 10.0 } else { 2.0 },
+            text_editor(
+              &editor.content,
+              &editor.editor_state.engine,
+              is_modal,
+              editor.editor_state.focused != -1,
+            )
+            .line_height(LINE_HEIGHT)
+            .font(CODE_FONT)
+            .size(EDITOR_FONT_SIZE)
+            .wrapping(iced::advanced::text::Wrapping::None)
+            .set_bound(maxy_len != 0.0)
+            .width(if min_len > max_len { min_len } else { max_len })
+            .min_height(editor.editor_state.bounds.height)
+            .padding(padding!(bottom = 0.1))
+            .style(
+              move |_, status: extenders::TextEditor::Status| match status {
+                _ => extenders::TextEditor::Style {
+                  background: iced::Background::Color(Colors::get_color(Colors::Default)),
+                  border: border!(),
+                  placeholder: Color::from_rgba(1.0, 1.0, 1.0, 0.8),
+                  value: Colors::White.get_color(),
+                  selection: Color::from_rgba(1.0, 1.0, 1.0, 0.1),
+                  cursor: if is_normal_mode {
+                    Color::from_rgba(0.95, 0.95, 0.95, 0.85)
+                  } else {
+                    Color::from_rgba(0.8, 0.8, 0.8, 1.0)
                   },
+                  cursor_width: if is_normal_mode { 10.0 } else { 2.0 },
                 },
-              )
-              .highlight_with::<extenders::Highlighter::CustomHighlighter>(
-                extenders::Highlighter::CustomSettings {
-                  token: editor.editor_state.open_file_extension.clone(),
-                  file_path: editor.editor_state.open_file.clone(),
-                  col: editor.editor_state.col as usize,
-                  line: editor.editor_state.focused as usize,
-                  is_modal: is_modal,
-                },
-                |h, _| iced_core::text::highlighter::Format {
-                  font: Some(CODE_FONT),
-                  color: Some(h.color()),
-                },
-              )
-              .on_action(move |action| {
-                let cloned_action = action.clone();
-                Message::EditContent(cloned_action)
-              })
+              },
+            )
+            .highlight_with::<extenders::Highlighter::CustomHighlighter>(
+              extenders::Highlighter::CustomSettings {
+                token: editor.editor_state.open_file_extension.clone(),
+                file_path: editor.editor_state.open_file.clone(),
+                col: editor.editor_state.col as usize,
+                line: editor.editor_state.focused as usize,
+                is_modal: is_modal,
+              },
+              |h, _| iced_core::text::highlighter::Format {
+                font: Some(CODE_FONT),
+                color: Some(h.color()),
+              },
+            )
+            .on_action(move |action| {
+              let cloned_action = action.clone();
+              Message::EditContent(cloned_action)
+            })
           },
           widget::canvas(&editor.editor_state.canvas)
             .width(Length::Fill)

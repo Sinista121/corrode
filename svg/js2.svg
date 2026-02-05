@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 100 100" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:serif="http://www.serif.com/" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:2;">
+    <g transform="matrix(1,0,0,1,-5.02347,-0.627934)">
+        <rect x="-2.521" y="-1.029" width="114.095" height="102.984" style="fill:rgb(255,225,0);"/>
+    </g>
+    <g transform="matrix(1,0,0,1,25.3987,34.5615)">
+        <g transform="matrix(50,0,0,50,72.0314,58.5302)">
+        </g>
+        <text x="10.874px" y="58.53px" style="font-family:'Arial-BoldMT', 'Arial', sans-serif;font-weight:700;font-size:50px;">JS</text>
+    </g>
+</svg>

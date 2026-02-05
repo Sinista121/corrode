@@ -41,6 +41,7 @@ use crate::message::Message;
 mod colors;
 mod formatter;
 mod highlighter;
+mod icon;
 mod lsp;
 mod message;
 mod palette;
@@ -174,6 +175,8 @@ const IBM_FONT: Font = Font {
   stretch: iced::font::Stretch::Normal,
   style: iced::font::Style::Normal,
 };
+
+const EMOJI_FONT: Font = Font::with_name("emoticons");
 
 const CODE_FONT: Font = Font {
   family: iced::font::Family::Name("JetBrains Mono"),
@@ -689,10 +692,65 @@ async fn load_extensions() -> HashSet<String> {
     )
     .unwrap();
 
-  pub struct LspLaunchConfig {
-    pub language_ptr: *const u8,
-    pub language_len: usize,
-  }
+  // ===== VISUAL EXTENSION FUNCTIONS =====
+
+  //update file content
+  // linker
+  //   .func_wrap(
+  //     "env",
+  //     "host_update_file_content",
+  //     |mut caller: Caller<'_, ()>, ptr: i32, len: i32| {
+  //       let mem = caller.get_export("memory").unwrap().into_memory().unwrap();
+  //       let mut buf = vec![0u8; len as usize];
+  //       mem.read(&caller, ptr as usize, &mut buf).unwrap();
+
+  //       let new_content = String::from_utf8_lossy(&buf);
+  //       println!("✏️  Extension updated content: {} bytes", new_content.len());
+  //       // Update your editor buffer - user saves manually
+  //     },
+  //   )
+  //   .unwrap();
+
+  // // host_show_notification - visual extension shows a message
+  // linker
+  //   .func_wrap(
+  //     "env",
+  //     "host_show_notification",
+  //     |mut caller: Caller<'_, ()>, msg_ptr: i32, msg_len: i32, level: i32| {
+  //       let mem = caller.get_export("memory").unwrap().into_memory().unwrap();
+  //       let mut buf = vec![0u8; msg_len as usize];
+  //       mem.read(&caller, msg_ptr as usize, &mut buf).unwrap();
+
+  //       let message = String::from_utf8_lossy(&buf);
+  //       let level_str = match level {
+  //         0 => "INFO",
+  //         1 => "WARNING",
+  //         2 => "ERROR",
+  //         _ => "UNKNOWN",
+  //       };
+
+  //       println!("🔔 [{}] {}", level_str, message);
+  //     },
+  //   )
+  //   .unwrap();
+
+  use corrode_abi::{LspLaunchConfig, Platform};
+
+  //host_get_platform
+  linker
+    .func_wrap("env", "host_get_platform", || -> i32 {
+      let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => Platform::LinuxX64,
+        ("linux", "aarch64") => Platform::LinuxArm64,
+        ("macos", "x86_64") => Platform::MacosX64,
+        ("macos", "aarch64") => Platform::MacosArm64,
+        ("windows", "x86_64") => Platform::WindowsX64,
+        ("windows", "aarch64") => Platform::WindowsArm64,
+        _ => Platform::Unknown,
+      };
+      platform as i32
+    })
+    .unwrap();
 
   //host_start_lsp
   linker
@@ -707,6 +765,8 @@ async fn load_extensions() -> HashSet<String> {
 
         let config: LspLaunchConfig = unsafe { std::ptr::read(raw.as_ptr() as *const _) };
         let mut buf = vec![0u8; config.language_len];
+
+        println!("LSP CONFIG: {}", config.language_len);
 
         match mem.read(&caller, config.language_ptr as usize, &mut buf) {
           Ok(_) => {
@@ -734,7 +794,13 @@ async fn load_extensions() -> HashSet<String> {
     if path.extension().and_then(|s| s.to_str()) == Some("wasm") {
       println!("📦 Loading extension: {}", path.display());
 
-      installed_extensions.insert(entry.file_name().into_string().unwrap().replace(".wasm", ""));
+      installed_extensions.insert(
+        entry
+          .file_name()
+          .into_string()
+          .unwrap()
+          .replace(".wasm", ""),
+      );
 
       let module = Module::from_file(&engine, &path).unwrap();
       let mut store = wasmtime::Store::new(&engine, ());
@@ -935,6 +1001,7 @@ fn main() -> iced::Result {
     .font(include_bytes!("../fonts/IBM-M.ttf").as_slice())
     .font(include_bytes!("../fonts/Code-M.ttf").as_slice())
     .font(include_bytes!("../fonts/Manrope-M.ttf").as_slice())
+    .font(include_bytes!("../fonts/Emoticons.ttf").as_slice())
     .default_font(IBM_FONT)
     .window(iced::window::Settings {
       maximized: true,
