@@ -36,7 +36,7 @@ minimum-system-version = "10.13"
 [dependencies]
 ansi-parser = "0.9.1"
 async-recursion = "1.1.1"
-iced = { git = "https://github.com/iced-rs/iced", branch = "master", default-features = false, features = [
+iced = { git = "https://github.com/iced-rs/iced", version = "0.15.0-dev", default-features = false, features = [
     "svg",
     "advanced",
     "web-colors",
@@ -47,8 +47,8 @@ iced = { git = "https://github.com/iced-rs/iced", branch = "master", default-fea
     "markdown",
     "selector",
 ] }
-iced_runtime = { git = "https://github.com/iced-rs/iced", branch = "master" }
-iced_core = { git = "https://github.com/iced-rs/iced", branch = "master", default-features = false }
+iced_runtime = { git = "https://github.com/iced-rs/iced", version = "0.15.0-dev" }
+iced_core = { git = "https://github.com/iced-rs/iced", version = "0.15.0-dev", default-features = false }
 windows-sys = { version = "0.52", features = ["Win32_Graphics_Dwm"] }
 frozen_term = { path = "frozen_term", features = ["local-terminal"] }
 regex = "1.11.1"

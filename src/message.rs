@@ -62,7 +62,7 @@ pub enum Message {
   SetLspServer(LspServer),
   LspMessage(serde_json::Value),
   LspHover(Instant, iced::Point),
-  MarkdownUrl(iced::widget::markdown::Url),
+  MarkdownUrl(iced::widget::markdown::Uri),
   HoverMarkdownBounds(Option<iced::Rectangle>),
   HoverTooltipEnter(bool)
 }

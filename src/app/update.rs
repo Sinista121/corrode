@@ -1,4 +1,10 @@
-use std::{borrow::Cow, fs, path::{Path, PathBuf}, sync::Arc, time::Instant};
+use std::{
+  borrow::Cow,
+  fs,
+  path::{Path, PathBuf},
+  sync::Arc,
+  time::Instant,
+};
 
 use frozen_term::local_terminal::{self, InputSequence};
 use iced::{
@@ -21,7 +27,8 @@ use crate::{
   formatter, get_directory_tree, get_indent,
   helper::get_path,
   lsp,
-  message::Message, semantics::SemanticChunker,
+  message::Message,
+  semantics::SemanticChunker,
 };
 
 pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
@@ -114,7 +121,7 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
     }
 
     Task::batch(vec![
-      widget::selector::find_by_id("editor-container")
+      widget::selector::find(widget::selector::id("editor-container"))
         .and_then(|f| Task::perform(async move { f.visible_bounds() }, |r| r))
         .map(Message::EditorBounds),
       task,
@@ -1016,7 +1023,7 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
         println!("VALUE: {:#?}", v);
       }
 
-      widget::selector::find_by_id("hover-container")
+      widget::selector::find("hover-container")
         .and_then(|f| Task::perform(async move { f.visible_bounds() }, |r| r))
         .map(Message::HoverMarkdownBounds)
     }
@@ -1098,6 +1105,9 @@ pub fn update(editor: &mut Editor, message: Message) -> Task<Message> {
       editor.folder = folder.clone();
       editor.editor_state.open_file = String::new();
       editor.content = Content::new();
+
+      editor.editor_state.tabs = Vec::new();
+      editor.editor_state.file_open = false;
 
       fn watcher_stream(path: String) -> impl iced::futures::Stream<Item = notify::Event> {
         let (tx, rx) = tokio::sync::mpsc::channel::<Result<notify::Event, notify::Error>>(100);

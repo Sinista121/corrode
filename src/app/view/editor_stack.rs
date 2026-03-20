@@ -1,5 +1,5 @@
 use iced::{
-  Color, Element, Length, Theme,
+  Background, Color, Element, Length, Theme,
   alignment::Vertical,
   mouse::Interaction,
   widget::{self, button, scrollable::Direction},
@@ -7,7 +7,7 @@ use iced::{
 use rfd::FileDialog;
 
 use crate::{
-  CODE_FONT, CustomMarkdownViewer, EDITOR_CONTEXT_MENU_WIDTH, EDITOR_FONT_SIZE, Editor,
+  CODE_FONT, CustomMarkdownViewer, EDITOR_CONTEXT_MENU_WIDTH, EDITOR_FONT_SIZE, Editor, IBM_FONT,
   LINE_HEIGHT, border, button_style,
   colors::Colors,
   components::{pick_list::pick_list, scrollable::scrollable, text_editor::text_editor},
@@ -229,6 +229,9 @@ pub fn editor_stack(editor: &Editor) -> Element<'_, Message> {
                           inline_code_padding: iced::Padding::new(3.0),
                           inline_code_color: Colors::White.get_color(),
                           link_color: Colors::Blue.get_color(),
+                          font: IBM_FONT,
+                          inline_code_font: CODE_FONT,
+                          code_block_font: CODE_FONT,
                         }
                       ),
                       &CustomMarkdownViewer {
@@ -248,27 +251,24 @@ pub fn editor_stack(editor: &Editor) -> Element<'_, Message> {
                     .width(iced::Pixels(10.0))
                     .scroller_width(iced::Pixels(10.0)),
                 })
-                .style(|_, _| {
-                  widget::scrollable::Style {
-                    container: container_style!(),
-                    gap: None,
-                    horizontal_rail: widget::scrollable::Rail {
-                      background: Some(iced::Background::Color(Colors::Default.get_color())),
+                .style(|theme, status| widget::scrollable::Style {
+                  horizontal_rail: widget::scrollable::Rail {
+                    background: Some(iced::Background::Color(Colors::Default.get_color())),
+                    border: border!(),
+                    scroller: widget::scrollable::Scroller {
                       border: border!(),
-                      scroller: widget::scrollable::Scroller {
-                        border: border!(),
-                        color: Colors::Scroller.get_color(),
-                      },
+                      background: Background::Color(Colors::Scroller.get_color())
                     },
-                    vertical_rail: widget::scrollable::Rail {
-                      background: Some(iced::Background::Color(Colors::Default.get_color())),
+                  },
+                  vertical_rail: widget::scrollable::Rail {
+                    background: Some(iced::Background::Color(Colors::Default.get_color())),
+                    border: border!(),
+                    scroller: widget::scrollable::Scroller {
                       border: border!(),
-                      scroller: widget::scrollable::Scroller {
-                        border: border!(),
-                        color: Colors::Scroller.get_color(),
-                      },
+                      background: Background::Color(Colors::Scroller.get_color()),
                     },
-                  }
+                  },
+                  ..widget::scrollable::default(theme, status)
                 })
                 .width(Length::Shrink)
                 .height(Length::Shrink)

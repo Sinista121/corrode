@@ -153,7 +153,7 @@ impl Default for State {
 struct Overlay<'a, 'b, Message, Theme, Renderer>
 where
   Theme: Catalog,
-  Renderer: crate::core::Renderer,
+  Renderer: crate::core::Renderer + iced_core::text::Renderer,
 {
   position: Point,
   viewport: Rectangle,
@@ -368,7 +368,7 @@ where
     let size = {
       let intrinsic = Size::new(
         0.0,
-        (f32::from(text_line_height) + self.padding.vertical()) * self.options.len() as f32,
+        (f32::from(text_line_height) + self.padding.y()) * self.options.len() as f32,
       );
 
       limits.resolve(Length::Fill, Length::Shrink, intrinsic)
@@ -403,7 +403,7 @@ where
           let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
 
           let option_height =
-            f32::from(self.text_line_height.to_absolute(text_size)) + self.padding.vertical();
+            f32::from(self.text_line_height.to_absolute(text_size)) + self.padding.y();
 
           let new_hovered_option = (cursor_position.y / option_height) as usize;
 
@@ -425,7 +425,7 @@ where
           let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
 
           let option_height =
-            f32::from(self.text_line_height.to_absolute(text_size)) + self.padding.vertical();
+            f32::from(self.text_line_height.to_absolute(text_size)) + self.padding.y();
 
           *self.hovered_option = Some((cursor_position.y / option_height) as usize);
 
@@ -483,8 +483,7 @@ where
     let bounds = layout.bounds();
 
     let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
-    let option_height =
-      f32::from(self.text_line_height.to_absolute(text_size)) + self.padding.vertical();
+    let option_height = f32::from(self.text_line_height.to_absolute(text_size)) + self.padding.y();
 
     let offset = viewport.y - bounds.y;
     let start = (offset / option_height) as usize;
@@ -529,6 +528,7 @@ where
           align_y: alignment::Vertical::Center,
           shaping: self.text_shaping,
           wrapping: text::Wrapping::default(),
+          hint_factor: None,
         },
         Point::new(bounds.x + self.padding.left, bounds.center_y()),
         if is_selected {

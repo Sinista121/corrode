@@ -7,7 +7,7 @@ use tokio::{
 
 // use crate::lsp::{read_lsp_response, send_lsp_message};
 
-const SERVER_PATH: &str = "C:\\Users\\saaji\\Downloads\\rust-analyzer-windows\\rust-analyzer.exe";
+const SERVER_PATH: &str = "C:\\Users\\saaji\\Desktop\\corrode\\extension_examples\\rust-lsp\\platforms\\windows-x64\\rust-analyzer.exe";
 const FORMATTER_PATH: &str = "C:\\Users\\saaji\\Downloads\\rustfmt.exe";
 
 pub async fn server() -> (ChildStdin, ChildStdout) {

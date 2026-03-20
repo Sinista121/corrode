@@ -679,9 +679,8 @@ where
           },
         );
 
-        if !had_input_method && let InputMethod::Enabled { position, .. } = shell.input_method_mut()
-        {
-          *position = *position - translation;
+        if !had_input_method && let InputMethod::Enabled { cursor, .. } = shell.input_method_mut() {
+          *cursor = *cursor - translation;
         }
       };
 
@@ -1101,7 +1100,7 @@ impl From<&'static str> for Id {
 pub fn snap_to<T>(id: impl Into<Id>, offset: RelativeOffset) -> Task<T> {
   task::effect(Action::widget(operation::scrollable::snap_to(
     id.into().0,
-    offset,
+    offset.into(),
   )))
 }
 
@@ -1110,7 +1109,7 @@ pub fn snap_to<T>(id: impl Into<Id>, offset: RelativeOffset) -> Task<T> {
 pub fn scroll_to<T>(id: impl Into<Id>, offset: AbsoluteOffset) -> Task<T> {
   task::effect(Action::widget(operation::scrollable::scroll_to(
     id.into().0,
-    offset,
+    offset.into(),
   )))
 }
 
@@ -1215,11 +1214,11 @@ fn default_state(offset: f32) -> State {
 }
 
 impl operation::Scrollable for State {
-  fn snap_to(&mut self, offset: RelativeOffset) {
+  fn snap_to(&mut self, offset: RelativeOffset<Option<f32>>) {
     State::snap_to(self, offset);
   }
 
-  fn scroll_to(&mut self, offset: AbsoluteOffset) {
+  fn scroll_to(&mut self, offset: AbsoluteOffset<Option<f32>>) {
     State::scroll_to(self, offset);
   }
 
@@ -1352,15 +1351,15 @@ impl State {
   }
 
   /// Snaps the scroll position to a [`RelativeOffset`].
-  pub fn snap_to(&mut self, offset: RelativeOffset) {
-    self.offset_x = Offset::Relative(offset.x.clamp(0.0, 1.0));
-    self.offset_y = Offset::Relative(offset.y.clamp(0.0, 1.0));
+  pub fn snap_to(&mut self, offset: RelativeOffset<Option<f32>>) {
+    self.offset_x = Offset::Relative(offset.x.unwrap().clamp(0.0, 1.0));
+    self.offset_y = Offset::Relative(offset.y.unwrap().clamp(0.0, 1.0));
   }
 
   /// Scroll to the provided [`AbsoluteOffset`].
-  pub fn scroll_to(&mut self, offset: AbsoluteOffset) {
-    self.offset_x = Offset::Absolute(offset.x.max(0.0));
-    self.offset_y = Offset::Absolute(offset.y.max(0.0));
+  pub fn scroll_to(&mut self, offset: AbsoluteOffset<Option<f32>>) {
+    self.offset_x = Offset::Absolute(offset.x.unwrap().max(0.0));
+    self.offset_y = Offset::Absolute(offset.y.unwrap().max(0.0));
   }
 
   /// Scroll by the provided [`AbsoluteOffset`].

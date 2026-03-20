@@ -1,10 +1,7 @@
 use std::{collections::HashMap, path::PathBuf};
 
 use iced::{
-  Color, Element, Length, Theme,
-  alignment::{Horizontal, Vertical},
-  mouse::Interaction,
-  widget::{self, button, scrollable::Direction},
+  Background, Color, Element, Length, Theme, alignment::{Horizontal, Vertical}, mouse::Interaction, widget::{self, button, scrollable::Direction}
 };
 
 use crate::{
@@ -433,15 +430,13 @@ pub fn directory(editor: &Editor) -> Element<'_, Message> {
             .width(iced::Pixels(15.0))
             .scroller_width(iced::Pixels(15.0)),
         ))
-        .style(|_, _| widget::scrollable::Style {
-          container: container_style!(),
-          gap: None,
+        .style(|theme, status| widget::scrollable::Style {
           horizontal_rail: widget::scrollable::Rail {
             background: Some(iced::Background::Color(Colors::Default.get_color())),
             border: border!(),
             scroller: widget::scrollable::Scroller {
               border: border!(),
-              color: Colors::Scroller.get_color(),
+              background: Background::Color(Colors::Scroller.get_color())
             },
           },
           vertical_rail: widget::scrollable::Rail {
@@ -449,15 +444,16 @@ pub fn directory(editor: &Editor) -> Element<'_, Message> {
             border: border!(),
             scroller: widget::scrollable::Scroller {
               border: border!(),
-              color: {
+              background: {
                 if editor.directory_hovered {
-                  Colors::Scroller.get_color()
+                  Background::Color(Colors::Scroller.get_color())
                 } else {
-                  Colors::Default.get_color()
+                  Background::Color(Colors::Default.get_color())
                 }
               },
             },
           },
+          ..widget::scrollable::default(theme, status)
         })
       )
       .width(Length::Fill)

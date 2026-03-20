@@ -212,6 +212,7 @@ where
       align_y: alignment::Vertical::Center,
       shaping: self.text_shaping,
       wrapping: text::Wrapping::default(),
+      hint_factor: None,
     };
 
     for (option, paragraph) in options.iter().zip(state.options.iter_mut()) {
@@ -467,6 +468,7 @@ where
           align_y: alignment::Vertical::Center,
           shaping,
           wrapping: text::Wrapping::default(),
+          hint_factor: None,
         },
         Point::new(
           bounds.x + bounds.width - self.padding.right,
@@ -489,13 +491,14 @@ where
           line_height: self.text_line_height,
           font,
           bounds: Size::new(
-            bounds.width - self.padding.horizontal(),
+            bounds.width - self.padding.x(),
             f32::from(self.text_line_height.to_absolute(text_size)),
           ),
           align_x: text::Alignment::Default,
           align_y: alignment::Vertical::Center,
           shaping: self.text_shaping,
           wrapping: text::Wrapping::default(),
+          hint_factor: None,
         },
         Point::new(bounds.x + self.padding.left, bounds.center_y()),
         if selected.is_some() {

@@ -541,7 +541,7 @@ pub struct CustomMarkdownViewer<'a> {
 }
 
 impl<'a> markdown::Viewer<'a, Message> for CustomMarkdownViewer<'a> {
-  fn on_link_click(url: markdown::Url) -> Message {
+  fn on_link_click(url: markdown::Uri) -> Message {
     Message::MarkdownUrl(url)
   }
 
@@ -890,7 +890,7 @@ impl Editor {
           .map(|factor| dbg!(factor))
           .discard(),
         iced::window::latest().and_then(|id| {
-          iced::window::run_with_handle::<Message>(id, move |handle| match handle.as_ref() {
+          iced::window::run::<Message>(id, move |handle| match handle.window_handle().unwrap().as_raw() {
             iced::window::raw_window_handle::RawWindowHandle::Win32(h) => {
               let hwnd = h.hwnd;
               let preference = DWMWCP_ROUND;

@@ -34,6 +34,7 @@ use iced::advanced::graphics::text::Paragraph;
 use iced::border::Radius;
 use iced::widget::text_editor::{Action as TAction, Motion};
 
+use iced_core::text::editor::Selection;
 pub use text::editor::{Edit, Line, LineEnding};
 
 #[derive(Clone, Debug)]
@@ -388,19 +389,27 @@ where
     let text_bounds = bounds.shrink(self.padding);
     let translation = text_bounds.position() - Point::ORIGIN;
 
-    let cursor = match internal.editor.cursor() {
-      Cursor::Caret(position) => position,
-      Cursor::Selection(ranges) => ranges.first().cloned().unwrap_or_default().position(),
-    };
+    let cur = internal.editor.cursor();
+    let mut cursor = cur.position;
+    if let Some(selection) = cur.selection {
+      cursor = selection;
+    }
 
     let line_height = self
       .line_height
       .to_absolute(self.text_size.unwrap_or_else(|| renderer.default_size()));
 
-    let position = cursor + translation + Vector::new(0.0, f32::from(line_height));
+    let cursor_position = Vector::new(cursor.line as f32, cursor.column as f32)
+      + translation
+      + Vector::new(0.0, f32::from(line_height));
 
     InputMethod::Enabled {
-      position,
+      cursor: Rectangle {
+        x: cursor_position.x,
+        y: cursor_position.y,
+        width: 0.0,
+        height: 0.0,
+      },
       purpose: input_method::Purpose::Normal,
       preedit: state.preedit.as_ref().map(input_method::Preedit::as_ref),
     }
@@ -502,12 +511,17 @@ where
 
   /// Returns the selected text of the [`Content`].
   pub fn selection(&self) -> Option<String> {
-    self.0.borrow().editor.selection()
+    if let Selection::Range(range) = self.0.borrow().editor.selection() {
+      return None;
+    }
+
+    None
   }
 
   /// Returns the current cursor position of the [`Content`].
   pub fn cursor_position(&self) -> (usize, usize) {
-    self.0.borrow().editor.cursor_position()
+    let pos = self.0.borrow().editor.cursor().position;
+    (pos.line, pos.column)
   }
 }
 
@@ -687,6 +701,7 @@ where
       self.text_size.unwrap_or_else(|| renderer.default_size()),
       self.line_height,
       self.wrapping,
+      None,
       state.highlighter.borrow_mut().deref_mut(),
     );
 
@@ -699,7 +714,7 @@ where
           limits
             .height(min_bounds.height)
             .max()
-            .expand(Size::new(0.0, self.padding.vertical())),
+            .expand(Size::new(0.0, self.padding.top)),
         )
       }
     }
@@ -997,6 +1012,7 @@ where
             align_y: alignment::Vertical::Top,
             shaping: text::Shaping::Advanced,
             wrapping: self.wrapping,
+            hint_factor: None,
           },
           text_bounds.position(),
           style.placeholder,
@@ -1081,8 +1097,8 @@ where
     if let Some(focus) = state.focus.as_ref()
       && self.focused
     {
-      match internal.editor.cursor() {
-        Cursor::Caret(position) if focus.is_cursor_visible() => {
+      match internal.editor.selection() {
+        Selection::Caret(position) if focus.is_cursor_visible() => {
           let cursor_size = Size::new(
             style.cursor_width,
             self
@@ -1092,11 +1108,11 @@ where
           );
 
           let cursor = Rectangle::new(position + translation, cursor_size);
-          let cursor_position = internal.editor.cursor_position();
+          let cursor_position = internal.editor.cursor().position;
           let char = internal
             .editor
-            .line(cursor_position.0)
-            .and_then(|line| line.text.chars().nth(cursor_position.1));
+            .line(cursor_position.line)
+            .and_then(|line| line.text.chars().nth(cursor_position.column));
 
           if let Some(intersection) = text_bounds.intersection(viewport) {
             if let Some(clipped_cursor) = text_bounds.intersection(&cursor) {
@@ -1123,6 +1139,127 @@ where
                           align_y: alignment::Vertical::Top,
                           shaping: text::Shaping::Advanced,
                           wrapping: self.wrapping,
+                          hint_factor: None,
+                        },
+                        position + translation + iced::Vector::new(0.0, 0.5),
+                        Color::BLACK,
+                        text_bounds,
+                      );
+                    }
+                  } else {
+                    r.fill_quad(
+                      renderer::Quad {
+                        bounds: clipped_cursor,
+                        snap: false,
+                        ..renderer::Quad::default()
+                      },
+                      style.cursor,
+                    );
+                  }
+                });
+              }
+            }
+          }
+        }
+        Selection::Range(ranges) => {
+          // println!(
+          //   "TOTAL: {} | RANGES: {}",
+          //   all_lines.clone().count(),
+          //   ranges.len()
+          // );
+
+          // let mut count = 0;
+          for range in ranges
+            .into_iter()
+            .filter_map(|range| text_bounds.intersection(&(range + translation)))
+          {
+            // println!("RANGE: {:#?}", range);
+            renderer.fill_quad(
+              renderer::Quad {
+                bounds: range,
+                border: border!(
+                  radius = Radius {
+                    bottom_left: 0.0,
+                    bottom_right: 3.0,
+                    top_left: 0.0,
+                    top_right: 0.0
+                  }
+                ),
+                ..renderer::Quad::default()
+              },
+              style.selection,
+            );
+
+            renderer.fill_quad(
+              renderer::Quad {
+                bounds: Rectangle {
+                  x: range.x + range.width - 1.0,
+                  y: range.y,
+                  width: 10.0,
+                  height: range.height,
+                },
+                border: border!(
+                  radius = Radius {
+                    bottom_left: 0.0,
+                    bottom_right: -3.0,
+                    top_left: 0.0,
+                    top_right: -3.0
+                  }
+                ),
+                ..renderer::Quad::default()
+              },
+              style.selection,
+            );
+
+            // count += 1;
+          }
+        }
+        _ => {}
+      }
+
+      /*match internal.editor.cursor() {
+        Cursor::Caret(position) if focus.is_cursor_visible() => {
+          let cursor_size = Size::new(
+            style.cursor_width,
+            self
+              .line_height
+              .to_absolute(self.text_size.unwrap_or_else(|| renderer.default_size()))
+              .into(),
+          );
+
+          let cursor = Rectangle::new(position + translation, cursor_size);
+          let cursor_position = internal.editor.cursor().position;
+          let char = internal
+            .editor
+            .line(cursor_position.line)
+            .and_then(|line| line.text.chars().nth(cursor_position.column));
+
+          if let Some(intersection) = text_bounds.intersection(viewport) {
+            if let Some(clipped_cursor) = text_bounds.intersection(&cursor) {
+              if let Some(EngineWrapper::Vim(v)) = *self.engine {
+                renderer.with_layer(intersection, |r| {
+                  if v.mode != EditorMode::Insert {
+                    r.fill_quad(
+                      renderer::Quad {
+                        bounds: clipped_cursor,
+                        ..renderer::Quad::default()
+                      },
+                      style.cursor,
+                    );
+
+                    if let Some(character) = char {
+                      r.fill_text(
+                        Text {
+                          content: character.to_string(),
+                          bounds: cursor_size,
+                          size: self.text_size.unwrap_or_else(|| r.default_size()),
+                          line_height: self.line_height,
+                          font,
+                          align_x: text::Alignment::Default,
+                          align_y: alignment::Vertical::Top,
+                          shaping: text::Shaping::Advanced,
+                          wrapping: self.wrapping,
+                          hint_factor: None,
                         },
                         position + translation + iced::Vector::new(0.0, 0.5),
                         Color::BLACK,
@@ -1198,7 +1335,7 @@ where
           }
         }
         _ => {}
-      }
+      }*/
     }
   }
 
